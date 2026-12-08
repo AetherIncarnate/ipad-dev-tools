@@ -49,7 +49,7 @@ Network rules are not Safari Content Blocker rules. They do not provide browser-
 - Copy a page-state snapshot or export logs.
 - Capture a page screenshot where the browser permits canvas-based capture.
 
-DevTools settings, saved snippets, userscripts, update history, network rules, and previous panel state are stored in the current site's `localStorage`.
+DevTools settings, saved snippets, userscripts, installed extension packages, extension storage, update history, network rules, and previous panel state are stored in the current site's `localStorage`.
 
 ### Sources and performance
 
@@ -78,6 +78,22 @@ The default update mode is power-user oriented: enabled userscripts with declare
 
 The runner applies declared-grant filtering. It also provides a narrow compatibility exception for scripts that actually reference `unsafeWindow` without declaring `@grant unsafeWindow`; this exception is logged visibly.
 
+### Chrome Web Store content-script support
+
+The **Web Store Extensions** sub-tab provides a limited, bookmarklet-compatible path for trying Chrome extensions on the current page:
+
+- Paste a Chrome Web Store URL or a 32-character extension ID to fetch the CRX from Google's update service.
+- If the direct browser request fails or is blocked by CORS, the installer retries through the public AllOrigins CORS relay. The relay receives the public extension package request; upload a local package instead if you do not want that relay involved.
+- Upload a local `.crx` or `.zip` package, or import an exported `.json` package. A standalone `manifest.json` can be inspected, but does not include runnable content-script files.
+- Unpack CRX2, CRX3, and ZIP archives in the browser, including stored and DEFLATE-compressed entries. Package paths, sizes, and ZIP CRC checksums are validated before saving; this is corruption checking, not verification of a publisher signature.
+- Read Manifest V2/V3 metadata, requested permissions, content-script JavaScript/CSS, URL match/exclude rules, and supported glob filters.
+- Enable or disable a package, run matching content scripts on the current page, inspect packaged file names, export a JSON backup, and remove packages.
+- Provide a small compatibility shim for common `chrome.runtime`, `chrome.storage.local`, `chrome.storage.sync`, `chrome.i18n`, and `chrome.extension` calls.
+
+**This does not install a real Chrome extension.** Only declared content scripts are considered; they run in the page's JavaScript context after the bookmarklet is launched. `run_at` timing, isolated content-script worlds, automatic iframe injection, browser permissions, extension UI, and background pages/service workers are not reproduced. The `chrome.*` shim is deliberately limited, and requested permissions are displayed for review but are neither granted nor enforced; page-script behavior still follows the page's own CORS and browser policy. Many Store extensions will therefore be incompatible or only partially functional. Disabling or removing a package cannot undo arbitrary JavaScript effects already made to the page; reload to clear them.
+
+Extension packages and namespaced `chrome.storage` data are saved in the current site's `localStorage`. This is origin-specific storage, not a browser-wide extension profile, and it is readable from page JavaScript on that origin. Only install code you trust. The parser also enforces 32 MiB package, 2 MiB per relevant file, and 3 MiB total unpacked text limits.
+
 ## Installation on iPad Safari
 
 1. Download or open [`ipad-dev-tools-loader-bookmarklet.txt`](ipad-dev-tools-loader-bookmarklet.txt).
@@ -103,6 +119,7 @@ If Safari strips the `javascript:` prefix while editing the bookmark, restore th
 | [`build-min.yml`](.github/workflows/build-min.yml) | GitHub Actions workflow that rebuilds the generated minified implementation. |
 | [`tampermonkey-compatibility-evaluation.md`](tampermonkey-compatibility-evaluation.md) | Detailed compatibility evaluation and known limitations. |
 | [`userscript-compatibility-report.md`](userscript-compatibility-report.md) | Userscript API and regression notes. |
+| [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, URL matching, ID validation, and storage shims. |
 
 For normal iPad use, install the linked loader bookmarklet. The readable source and generated implementation are provided for review, maintenance, and automated publishing.
 
@@ -113,14 +130,15 @@ The implementation uses vanilla JavaScript, DOM APIs, Shadow DOM, browser storag
 When changing the implementation:
 
 1. Edit [`ipad-devtools-source.js`](ipad-devtools-source.js).
-2. Run a JavaScript syntax check locally if desired:
+2. Run a JavaScript syntax check and the focused extension-package tests:
 
    ```bash
    node --check ipad-devtools-source.js
+   node --test tests/extension-package.test.cjs
    ```
 
-3. Commit and push the source change.
-4. Let [`build-min.yml`](.github/workflows/build-min.yml) rebuild [`ipad-devtools-min.js`](ipad-devtools-min.js). Do not manually rebuild the minified artifact for normal source changes.
+3. Regenerate [`ipad-devtools-min.js`](ipad-devtools-min.js) from the source with the same Terser command used by the workflow before shipping a branch build. The workflow also rebuilds it on `main`.
+4. Commit and push the source change and generated artifact.
 5. Test the installed loader bookmarklet on the target iPad/Safari version.
 
 The loader bookmarklet only needs to be changed when the CDN location, repository path, branch, or release tag changes. If the loader continues to point at `@main`, pushing a source change and allowing the workflow to update the generated implementation is sufficient.
@@ -147,14 +165,15 @@ This project deliberately does not claim full Tampermonkey or Safari Web Extensi
 - `GM_webRequest` affects future page-side requests observed by the compatibility layer; it is not browser-level request interception.
 - `GM_cookie` can only access cookies exposed through `document.cookie`; HttpOnly cookies are not available.
 - Isolated worlds from `@inject-into` and `@sandbox` cannot be created by a normal bookmarklet.
+- Chrome Web Store support only runs declared content-script JS/CSS in page context; it does not provide real Chrome extension permissions, UI, service workers, or isolated worlds.
 - Download, notification, clipboard, and navigation behavior remains subject to Safari permissions.
 - The bookmarklet does not modify or bypass third-party authentication, API-key, or account systems used by page applications such as Auto-Duolingo.
 
 ## Privacy and security
 
-The bookmarklet executes with access to the current page. Only install userscripts and run code that you trust. A userscript can modify the page and may be able to read data exposed to page JavaScript.
+The bookmarklet executes with access to the current page. Only install userscripts and run code that you trust. A userscript or extension content script can modify the page and may be able to read data exposed to page JavaScript.
 
-The tool does not require a private remote backend. The loader does fetch the generated implementation from the configured public CDN URL. It stores its own settings and saved data in the current site's browser storage. Network capture records requests observed by the page-side hooks; use the Storage and Settings controls to clear saved data when required.
+The tool does not require a private remote backend. The loader fetches the generated implementation from the configured public CDN URL. Direct Chrome Web Store downloads use Google's public update service and may fall back to the public AllOrigins CORS relay; the relay sees the public extension download request. Extension records and namespaced extension values are stored in the current site's origin-scoped `localStorage`, which is not an extension security boundary. Use the Storage and Settings controls to clear saved data when required.
 
 Markdown
 

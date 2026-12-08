@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - ipad-devtools-source.js
+      - tests/extension-package.test.cjs
       - .github/workflows/build-min.yml
 
 permissions:
@@ -21,6 +22,11 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Check source and extension-package tests
+        run: |
+          node --check ipad-devtools-source.js
+          node --test tests/extension-package.test.cjs
 
       - name: Minify source
         run: |
