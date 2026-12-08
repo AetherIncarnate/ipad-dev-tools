@@ -31,6 +31,21 @@ vm.runInContext(
   parserContext
 );
 
+const discoveryStart = source.indexOf('// EXTENSION_DISCOVERY_TEST_START');
+const discoveryEnd = source.indexOf('// EXTENSION_DISCOVERY_TEST_END', discoveryStart);
+assert.notEqual(discoveryStart, -1, 'extension discovery helper start marker exists');
+assert.notEqual(discoveryEnd, -1, 'extension discovery helper end marker exists');
+const discoveryContext = vm.createContext({ URL, extractExtensionId: parserContext.extractExtensionId });
+vm.runInContext(
+  `${source.slice(discoveryStart, discoveryEnd)}\n` +
+    'this.parseGoogleStoreSearchResults = parseGoogleStoreSearchResults;\n' +
+    'this.firefoxAddonStableId = firefoxAddonStableId;\n' +
+    'this.parseFirefoxAddonSlug = parseFirefoxAddonSlug;\n' +
+    'this.normalizeFirefoxDownloadUrl = normalizeFirefoxDownloadUrl;\n' +
+    'this.normalizeFirefoxAddonResult = normalizeFirefoxAddonResult;',
+  discoveryContext
+);
+
 const storageStart = source.indexOf('// EXTENSION_STORAGE_TEST_START');
 const storageEnd = source.indexOf('// EXTENSION_STORAGE_TEST_END', storageStart);
 assert.notEqual(storageStart, -1, 'extension storage helper start marker exists');
@@ -275,6 +290,38 @@ test('registers Manifest V2/V3 metadata, referenced files, and requested permiss
   assert.equal(registrationState.extensions.length, 1, 'invalid manifests are not saved');
 });
 
+test('uses a stable Firefox Add-ons slug identity when updating a package', async () => {
+  registrationState.extensions = [];
+  registrationState.runs = [];
+  const stableId = 'firefox-fixture-addon';
+  const makeFiles = version => ({
+    'manifest.json': JSON.stringify({
+      manifest_version: 3,
+      name: 'Firefox fixture',
+      version,
+      content_scripts: [{ matches: ['https://example.com/*'], js: ['content.js'] }]
+    }),
+    'content.js': `window.fixtureVersion = '${version}';`
+  });
+  const first = await registrationContext.registerParsedExtension(makeFiles('1.0.0'), '', {
+    source: 'Firefox Add-ons', stableId
+  });
+  const updated = await registrationContext.registerParsedExtension(makeFiles('1.1.0'), '', {
+    source: 'Firefox Add-ons', stableId
+  });
+  assert.equal(first.id, stableId);
+  assert.equal(updated.id, stableId);
+  assert.equal(updated.version, '1.1.0');
+  assert.equal(updated.source, 'Firefox Add-ons');
+  assert.equal(registrationState.extensions.length, 1, 'the stable Firefox listing ID replaces the existing package');
+  assert.equal(registrationState.runs.length, 1, 'an update does not duplicate the newly-installed run');
+  const restored = await registrationContext.registerParsedExtension(makeFiles('1.2.0'), stableId, {
+    source: 'JSON backup'
+  });
+  assert.equal(restored.id, stableId, 'Firefox identity survives JSON backup import');
+  assert.equal(registrationState.extensions.length, 1);
+});
+
 test('extracts deflated entries from the ZIP central directory, including data descriptors', { skip: !supportsRawDeflate }, async () => {
   const files = await parse(makeZip([
     { name: 'manifest.json', data: manifest, method: 8 },
@@ -338,6 +385,58 @@ test('accepts bare IDs and canonical Web Store URLs, but rejects unrelated hosts
   assert.equal(parserContext.extractExtensionId(`https://example.com/detail/${id}`), null);
   assert.equal(parserContext.extractExtensionId(`https://chromewebstore.google.com/detail/sample?id=${id}`), null);
   assert.equal(parserContext.extractExtensionId('not-an-extension-id'), null);
+});
+
+test('parses Google Chrome Web Store results from trusted store links only', () => {
+  const firstId = 'abcdefghijklmnopabcdefghijklmnop';
+  const secondId = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+  const html = `<a href="/detail/reader-tools/${firstId}" aria-label="Reader &amp; Tools"><span>Open listing</span></a>` +
+    `<a href="https://example.com/detail/fake/${secondId}">External result</a>` +
+    `<a href="/detail/other/${secondId}">Open</a>` +
+    `<a href="/detail/duplicate/${firstId}">Duplicate</a>`;
+  const results = Array.from(discoveryContext.parseGoogleStoreSearchResults(html));
+  assert.deepEqual(results.map(result => result.id), [firstId, secondId]);
+  assert.equal(results[0].name, 'Reader & Tools');
+  assert.equal(results[0].storeUrl, `https://chromewebstore.google.com/detail/${firstId}`);
+  assert.equal(results[1].name, `Chrome extension ${secondId}`, 'generic action labels are not mistaken for extension names');
+});
+
+test('keeps Extensions as a separate top-level page with registered navigation icons', () => {
+  assert.match(source, /data-tab="extensions"><span class="tab-icon">\$\{ICONS\.extensions\}<\/span>Extensions/);
+  assert.match(source, /<div id="extensions-pane">/);
+  assert.doesNotMatch(source, /data-us-tab="extensions"|id="us-view-extensions"/);
+  assert.match(source, /expand:`<svg/);
+  assert.match(source, /search:`<svg/);
+});
+
+test('normalizes Firefox Add-ons search results and restricts download URLs to Mozilla XPI hosts', () => {
+  const slug = 'tracker-blocker';
+  const downloadUrl = 'https://addons.mozilla.org/firefox/downloads/file/42/tracker_blocker-2.1.xpi?src=search';
+  const addon = discoveryContext.normalizeFirefoxAddonResult({
+    id: 42,
+    guid: 'tracker-blocker@example.org',
+    slug,
+    name: { 'en-US': 'Tracker Blocker' },
+    summary: { 'en-US': 'Blocks unwanted trackers.' },
+    authors: [{ name: 'Example publisher' }],
+    ratings: { average: 4.6 },
+    average_daily_users: 12345,
+    current_version: { version: '2.1', file: { url: downloadUrl } }
+  });
+  assert.equal(addon.name, 'Tracker Blocker');
+  assert.equal(addon.summary, 'Blocks unwanted trackers.');
+  assert.equal(addon.author, 'Example publisher');
+  assert.equal(addon.rating, 4.6);
+  assert.equal(addon.users, 12345);
+  assert.equal(addon.stableId, 'firefox-tracker-blocker');
+  assert.equal(addon.downloadUrl, downloadUrl);
+  assert.equal(discoveryContext.parseFirefoxAddonSlug('ublock-origin'), 'ublock-origin');
+  assert.equal(discoveryContext.parseFirefoxAddonSlug('https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/'), 'ublock-origin');
+  assert.equal(discoveryContext.parseFirefoxAddonSlug('https://addons.mozilla.org.evil.example/firefox/addon/ublock-origin/'), null);
+  assert.equal(discoveryContext.parseFirefoxAddonSlug('http://addons.mozilla.org/firefox/addon/ublock-origin/'), null);
+  assert.equal(discoveryContext.normalizeFirefoxDownloadUrl('https://example.com/extension.xpi'), '');
+  assert.equal(discoveryContext.normalizeFirefoxDownloadUrl('https://addons.mozilla.org/downloads/extension.zip'), '');
+  assert.equal(discoveryContext.normalizeFirefoxAddonResult({ slug: '../bad' }), null);
 });
 
 test('provides promise and callback storage with separate local/sync namespaces', async () => {
