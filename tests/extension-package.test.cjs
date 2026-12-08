@@ -27,8 +27,28 @@ vm.runInContext(
   `${source.slice(parserStart, parserEnd)}\n` +
     'this.parseZipOrCrx = parseZipOrCrx;\n' +
     'this.extractExtensionId = extractExtensionId;\n' +
-    'this.normalizeExtensionArchivePath = normalizeExtensionArchivePath;',
+    'this.normalizeExtensionArchivePath = normalizeExtensionArchivePath;\n' +
+    'this.readExtensionUploadFile = readExtensionUploadFile;\n' +
+    'this.extensionInflateRaw = extensionInflateRaw;',
   parserContext
+);
+const parserNoStreamContext = vm.createContext({
+  ArrayBuffer,
+  Blob,
+  DataView,
+  DecompressionStream: undefined,
+  Math,
+  Promise,
+  Response,
+  TextDecoder,
+  Uint8Array,
+  URL
+});
+vm.runInContext(
+  `${source.slice(parserStart, parserEnd)}\n` +
+    'this.parseZipOrCrx = parseZipOrCrx;\n' +
+    'this.readExtensionUploadFile = readExtensionUploadFile;',
+  parserNoStreamContext
 );
 
 const discoveryStart = source.indexOf('// EXTENSION_DISCOVERY_TEST_START');
@@ -45,6 +65,25 @@ vm.runInContext(
     'this.normalizeFirefoxAddonResult = normalizeFirefoxAddonResult;\n' +
     'this.firefoxAddonSearchUrl = firefoxAddonSearchUrl;',
   discoveryContext
+);
+
+const quickAddStart = source.indexOf('// EXTENSION_QUICK_ADD_TEST_START');
+const quickAddEnd = source.indexOf('// EXTENSION_QUICK_ADD_TEST_END', quickAddStart);
+assert.notEqual(quickAddStart, -1, 'quick-add handler start marker exists');
+assert.notEqual(quickAddEnd, -1, 'quick-add handler end marker exists');
+const quickAddCalls = [];
+const quickAddInput = { value: '' };
+const quickAddContext = vm.createContext({
+  extractExtensionId: parserContext.extractExtensionId,
+  $: selector => selector === '#extension-install-input' ? quickAddInput : null,
+  installExtensionFromWebStore: value => quickAddCalls.push({ store: 'google', value }),
+  installFirefoxAddonFromInput: value => quickAddCalls.push({ store: 'firefox', value })
+});
+vm.runInContext(
+  `let extensionStore = 'google';\n${source.slice(quickAddStart, quickAddEnd)}\n` +
+    'this.quickAddSelectedExtension = quickAddSelectedExtension;\n' +
+    'this.setQuickAddStore = store => { extensionStore = store; };',
+  quickAddContext
 );
 
 const storeSearchStart = source.indexOf('// EXTENSION_STORE_SEARCH_TEST_START');
@@ -379,6 +418,16 @@ test('extracts deflated entries from the ZIP central directory, including data d
   assert.equal(Object.keys(files).some(name => name.endsWith('.png')), false, 'binary assets are not persisted');
 });
 
+test('unpacks deflated ZIP entries without DecompressionStream support', async () => {
+  const zip = makeZip([
+    { name: 'manifest.json', data: manifest, method: 8 },
+    { name: 'content.js', data: contentScript, method: 8 }
+  ]);
+  const files = await parserNoStreamContext.parseZipOrCrx(toArrayBuffer(zip));
+  assert.equal(files['manifest.json'], manifest);
+  assert.equal(files['content.js'], contentScript);
+});
+
 test('parses stored entries and normalizes Windows-style package paths', async () => {
   const files = await parse(makeZip([
     { name: 'package\\manifest.json', data: manifest, method: 0 },
@@ -409,6 +458,62 @@ test('handles CRX3 headers before the embedded ZIP data', async () => {
   assert.equal(files['manifest.json'], manifest);
 });
 
+test('recognizes CRX, XPI, ZIP and JSON extension uploads from their contents', async () => {
+  const zip = makeZip([
+    { name: 'manifest.json', data: manifest, method: 8 },
+    { name: 'content.js', data: contentScript, method: 8 }
+  ]);
+  const read = (context, name, buffer) => context.readExtensionUploadFile({
+    name,
+    size: buffer.length,
+    async arrayBuffer() { return toArrayBuffer(buffer); }
+  });
+  for (const name of ['addon.zip', 'addon.xpi', 'addon.crx', 'extension.unusual']) {
+    const uploaded = await read(parserContext, name, zip);
+    assert.equal(uploaded.kind, 'archive', `${name} should be detected as a ZIP-based package`);
+    assert.equal(uploaded.files['manifest.json'], manifest);
+    assert.equal(uploaded.files['content.js'], contentScript);
+  }
+  const crxHeader = Buffer.alloc(12);
+  crxHeader.write('Cr24', 0, 'ascii');
+  crxHeader.writeUInt32LE(3, 4);
+  crxHeader.writeUInt32LE(4, 8);
+  const crx3 = Buffer.concat([crxHeader, Buffer.from([0x0a, 0x02, 0x01, 0x02]), zip]);
+  const uploadedCrx = await read(parserContext, 'extension.download', crx3);
+  assert.equal(uploadedCrx.kind, 'archive');
+  assert.equal(uploadedCrx.files['manifest.json'], manifest);
+
+  const backup = Buffer.from(JSON.stringify({
+    id: 'abcdefghijklmnopabcdefghijklmnop',
+    manifest: JSON.parse(manifest),
+    scripts: { 'content.js': contentScript },
+    styles: {}
+  }));
+  const uploadedJson = await read(parserContext, 'backup.extension-data', backup);
+  assert.equal(uploadedJson.kind, 'json', 'JSON backups are recognized even when the extension is unusual');
+  assert.deepEqual(JSON.parse(JSON.stringify(uploadedJson.data)), JSON.parse(backup.toString('utf8')));
+  const manifestOnly = await read(parserContext, 'manifest.export', Buffer.from(manifest));
+  assert.equal(manifestOnly.kind, 'json', 'manifest JSON is recognized by contents without a .json extension');
+  assert.equal(manifestOnly.data.manifest_version, 3);
+});
+
+test('reads an uploaded file with FileReader when Blob.arrayBuffer is unavailable', async () => {
+  const zip = makeZip([{ name: 'manifest.json', data: manifest }]);
+  parserNoStreamContext.FileReader = class {
+    readAsArrayBuffer(file) {
+      this.result = file.payload;
+      this.onload();
+    }
+  };
+  const uploaded = await parserNoStreamContext.readExtensionUploadFile({
+    name: 'addon.xpi',
+    size: zip.length,
+    payload: toArrayBuffer(zip)
+  });
+  assert.equal(uploaded.kind, 'archive');
+  assert.equal(uploaded.files['manifest.json'], manifest);
+});
+
 test('rejects truncated or checksum-corrupted packages', async () => {
   const zip = makeZip([{ name: 'manifest.json', data: manifest }]);
   await assert.rejects(() => parse(zip.subarray(0, 20)), /ZIP end-of-directory|truncated/i);
@@ -428,6 +533,45 @@ test('accepts bare IDs and canonical Web Store URLs, but rejects unrelated hosts
   assert.equal(parserContext.extractExtensionId(`https://example.com/detail/${id}`), null);
   assert.equal(parserContext.extractExtensionId(`https://chromewebstore.google.com/detail/sample?id=${id}`), null);
   assert.equal(parserContext.extractExtensionId('not-an-extension-id'), null);
+});
+
+test('quick-add routes Chrome IDs and URLs plus Firefox URLs and slugs to the matching store', () => {
+  const chromeId = 'abcdefghijklmnopabcdefghijklmnop';
+  quickAddInput.value = `  ${chromeId}  `;
+  quickAddContext.quickAddSelectedExtension();
+  quickAddInput.value = `https://chromewebstore.google.com/detail/example/${chromeId}`;
+  quickAddContext.quickAddSelectedExtension();
+  quickAddInput.value = 'https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/';
+  quickAddContext.quickAddSelectedExtension();
+  quickAddContext.setQuickAddStore('firefox');
+  quickAddInput.value = 'privacy-addon';
+  quickAddContext.quickAddSelectedExtension();
+  quickAddContext.setQuickAddStore('google');
+  quickAddInput.value = 'not-a-store-url';
+  quickAddContext.quickAddSelectedExtension();
+
+  assert.deepEqual(quickAddCalls, [
+    { store: 'google', value: chromeId },
+    { store: 'google', value: `https://chromewebstore.google.com/detail/example/${chromeId}` },
+    { store: 'firefox', value: 'https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/' },
+    { store: 'firefox', value: 'privacy-addon' },
+    { store: 'google', value: 'not-a-store-url' }
+  ]);
+});
+
+test('upload change handler uses content detection for JSON and archive packages regardless of filename', () => {
+  const start = source.indexOf('// EXTENSION_UPLOAD_HANDLER_TEST_START');
+  const end = source.indexOf('// EXTENSION_UPLOAD_HANDLER_TEST_END', start);
+  assert.notEqual(start, -1);
+  assert.notEqual(end, -1);
+  const handler = source.slice(start, end);
+  assert.match(handler, /await readExtensionUploadFile\(file\)/);
+  assert.match(handler, /upload\.kind === 'json'/);
+  assert.match(handler, /extensionBundleFiles\(upload\.data\)/);
+  assert.match(handler, /registerParsedExtension\(upload\.files, '', \{ source: 'Local package' \}\)/);
+  assert.doesNotMatch(handler, /file\.text\(/);
+  assert.doesNotMatch(handler, /file\.name/);
+  assert.match(source, /id="extension-file-input"[^>]*accept="\*\/\*"/);
 });
 
 test('parses Google Chrome Web Store results from trusted store links only', () => {
@@ -519,6 +663,20 @@ function fetchWispResource(runtime) {
   return (...args) => storeSearchContext.fetchExtensionStoreResource(...args, runtime);
 }
 
+test('uses the GUST-style WISP relay pool for store and package requests', () => {
+  assert.deepEqual(Array.from(storeSearchContext.EXTENSION_WISP_RELAYS), [
+    'wss://definitelyscience.com/wisp/',
+    'wss://mages.io/wisp/',
+    'wss://lichology.com/wisp/',
+    'wss://motor-cycle-part.org/wisp/',
+    'wss://wisp.terbiumon.top/wisp/',
+    'wss://anura.pro/',
+    'wss://nebulaproxy.io/wisp/',
+    'wss://invisiproxy.com/wisp/',
+    'wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com/wisp/'
+  ]);
+});
+
 test('tunnels extension requests over WISP and retries the next relay after a failure', async () => {
   const calls = [];
   const statuses = [];
@@ -538,6 +696,7 @@ test('tunnels extension requests over WISP and retries the next relay after a fa
     runtime
   );
   assert.equal(result.validated, 'parsed results');
+  assert.equal(result.transport, 'WISP');
   assert.equal(result.wispRelay, relays[1]);
   assert.equal(calls.length, 2, 'the second WISP relay is tried after the first fails');
   assert.equal(state.loadedModules[0], storeSearchContext.EXTENSION_WISP_MODULE_URL);
@@ -546,7 +705,30 @@ test('tunnels extension requests over WISP and retries the next relay after a fa
   assert.equal(state.preferredRelay, relays[1], 'the last working relay is remembered');
   assert.equal(state.freed.length, 2, 'each short-lived tunnel client is cleaned up');
   assert.ok(statuses.some(message => message.includes('working.example')));
-  assert.equal(browserFetchCalls, 0, 'store traffic never uses the page’s native fetch or a CORS proxy');
+  assert.equal(browserFetchCalls, 0, 'all store traffic stays inside the WISP tunnel');
+});
+
+test('retries another WISP relay when a store response is not parseable', async () => {
+  const relays = ['wss://blocked-content.example/wisp/', 'wss://valid-content.example/wisp/'];
+  const { runtime, state } = makeWispRuntime(endpoint => mockResponse(
+    endpoint === relays[0] ? '<html>interstitial page</html>' : '<html>valid extension listing</html>'
+  ), { relays });
+  const result = await storeSearchContext.fetchExtensionStoreResource(
+    'https://chromewebstore.google.com/search/example',
+    'text',
+    1024,
+    null,
+    'store search',
+    text => {
+      if (!text.includes('valid extension listing')) throw new Error('The response could not be parsed.');
+      return 'valid';
+    },
+    runtime
+  );
+  assert.equal(result.validated, 'valid');
+  assert.equal(result.transport, 'WISP');
+  assert.equal(result.wispRelay, relays[1]);
+  assert.equal(state.calls.length, 2);
 });
 
 test('falls back to indexed official Chrome Web Store results through WISP', async () => {
@@ -613,10 +795,10 @@ test('tunnels binary extension package responses through WISP with size validati
   assert.equal(result.validated, 'parsed package');
   assert.equal(result.wispRelay, 'wss://package-relay.example/');
   assert.equal(state.calls[0].url, 'https://addons.mozilla.org/firefox/downloads/file/42/addon.xpi');
-  assert.equal(browserFetchCalls, 0, 'binary package data is carried inside the WISP tunnel');
+  assert.equal(browserFetchCalls, 0, 'binary package data stays inside the WISP tunnel');
 });
 
-test('does not silently fall back to native requests if the WISP client fails to load', async () => {
+test('does not fall back to native fetch if the WISP client fails to load', async () => {
   const runtime = {
     relays: ['wss://one.example/'],
     async loadModule() { throw new TypeError('module blocked by page policy'); }
@@ -647,9 +829,10 @@ test('rejects non-HTTPS or credentialed targets before loading WISP', async () =
 test('generated build includes the pinned WISP client and does not bundle CORS-relay routes', () => {
   const minified = fs.readFileSync(path.join(__dirname, '..', 'ipad-devtools-min.js'), 'utf8');
   assert.match(minified, /epoxy-tls@2\.1\.19-1/);
-  assert.match(minified, /wss:\/\/freewisp\.org\//);
-  assert.match(minified, /wss:\/\/anura\.pro\//);
+  assert.match(minified, /wss:\/\/definitelyscience\.com\/wisp\//);
+  assert.match(minified, /wss:\/\/mages\.io\/wisp\//);
   assert.match(minified, /wss:\/\/wisp\.terbiumon\.top\/wisp\//);
+  assert.match(minified, /wss:\/\/anura\.pro\//);
   assert.doesNotMatch(minified, /api\.allorigins\.win|api\.codetabs\.com|corsproxy\.io/);
 });
 
