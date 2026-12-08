@@ -844,6 +844,17 @@ test('keeps Extensions as a separate top-level page with registered navigation i
   assert.match(source, /search:`<svg/);
 });
 
+test('keeps Extensions visible and splits the iPad panel into usable, touch-scrollable regions', () => {
+  assert.match(source, /<div id="topbar"><div id="tab-strip">/);
+  assert.match(source, /@media\(max-width:1366px\)/);
+  assert.match(source, /grid-template-columns:repeat\(9,minmax\(0,1fr\)\)/);
+  assert.match(source, /@media\(max-width:900px\).*?grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/s);
+  assert.match(source, /@media\(max-width:520px\).*?grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/s);
+  assert.match(source, /Math\.floor\(innerHeight\*\(isTabletViewport \? 0\.72 : 0\.55\)\)/);
+  assert.match(source, /#extensions-pane #extensions-list\{[^}]*min-height:0[^}]*overflow-y:auto/);
+  assert.match(source, /#extensions-pane \.extension-marketplace\{[^}]*max-height:50%[^}]*overflow-y:auto/);
+});
+
 test('normalizes Firefox Add-ons search results and restricts download URLs to Mozilla XPI hosts', () => {
   const slug = 'tracker-blocker';
   const downloadUrl = 'https://addons.mozilla.org/firefox/downloads/file/42/tracker_blocker-2.1.xpi?src=search';
