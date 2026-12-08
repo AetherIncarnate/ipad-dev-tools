@@ -78,22 +78,20 @@ The default update mode is power-user oriented: enabled userscripts with declare
 
 The runner applies declared-grant filtering. It also provides a narrow compatibility exception for scripts that actually reference `unsafeWindow` without declaring `@grant unsafeWindow`; this exception is logged visibly.
 
-### Chrome Web Store content-script support
+### Extension discovery and content-script support
 
-The **Web Store Extensions** sub-tab provides a limited, bookmarklet-compatible path for trying Chrome extensions on the current page:
+The dedicated top-level **Extensions** page is separate from the **User Scripts** manager. Search either the Google Chrome Web Store or Firefox Add-ons, quick-add a result, or paste a trusted store URL/ID/slug. The page also accepts local `.crx`, `.xpi`, and `.zip` packages and exported `.json` backups.
 
-- Paste a Chrome Web Store URL or a 32-character extension ID to fetch the CRX from Google's update service.
-- If the direct browser request fails or is blocked by CORS, the installer retries through the public AllOrigins CORS relay. The relay receives the public extension package request; upload a local package instead if you do not want that relay involved.
-- Upload a local `.crx` or `.zip` package, or import an exported `.json` package. A standalone `manifest.json` can be inspected, but does not include runnable content-script files.
-- Unpack CRX2, CRX3, and ZIP archives in the browser, including stored and DEFLATE-compressed entries. Package paths, sizes, and ZIP CRC checksums are validated before saving; this is corruption checking, not verification of a publisher signature.
-- Read Manifest V2/V3 metadata, requested permissions, content-script JavaScript/CSS, URL match/exclude rules, and supported glob filters.
-- Enable or disable a package, run matching content scripts on the current page, inspect packaged file names, export a JSON backup, and remove packages.
-- Provide a small compatibility shim for common `chrome.runtime`, `chrome.storage.local`, `chrome.storage.sync`, `chrome.i18n`, and `chrome.extension` calls.
+- Google searches use the Chrome Web Store’s public search page. Quick-add downloads the CRX from Google’s update service; use a 32-character extension ID or a Chrome Web Store listing URL for direct add.
+- Firefox searches use Mozilla’s public Add-ons API. Quick-add downloads the current `.xpi` from a Mozilla-hosted URL; use an AMO add-on slug or `addons.mozilla.org/firefox/addon/...` URL for direct add.
+- If a direct browser request is blocked by CORS, the search or download may retry through the public AllOrigins CORS relay. The relay receives the public store/API URL; upload a local package instead if you do not want a third party to relay the request.
+- The browser unpacks CRX2, CRX3, XPI, and ZIP archives, including stored and DEFLATE-compressed entries. Package paths, sizes, and ZIP CRC checksums are validated before saving; this is corruption checking, not verification of a publisher signature.
+- The page reads Manifest V2/V3 metadata, requested permissions, content-script JavaScript/CSS, URL match/exclude rules, and supported glob filters. It can enable/disable packages, run matching content scripts on the current page, inspect packaged file names, export JSON backups, and remove packages.
+- A small compatibility shim supports common `chrome.runtime`, `chrome.storage.local`, `chrome.storage.sync`, `chrome.i18n`, and `chrome.extension` calls. Browser-specific APIs and permissions are not fully emulated.
 
-**This does not install a real Chrome extension.** Only declared content scripts are considered; they run in the page's JavaScript context after the bookmarklet is launched. `run_at` timing, isolated content-script worlds, automatic iframe injection, browser permissions, extension UI, and background pages/service workers are not reproduced. The `chrome.*` shim is deliberately limited, and requested permissions are displayed for review but are neither granted nor enforced; page-script behavior still follows the page's own CORS and browser policy. Many Store extensions will therefore be incompatible or only partially functional. Disabling or removing a package cannot undo arbitrary JavaScript effects already made to the page; reload to clear them.
+**This does not install a real Chrome or Firefox browser extension.** Only declared content scripts are considered; they run in the page's JavaScript context after the bookmarklet is launched. `run_at` timing, isolated content-script worlds, automatic iframe injection, browser permissions, extension UI, and background pages/service workers are not reproduced. Firefox-specific `browser.*` APIs are not emulated. Requested permissions are displayed for review but are neither granted nor enforced; page-script behavior still follows the page's own CORS and browser policy. Many Store extensions will therefore be incompatible or only partially functional. Disabling or removing a package cannot undo arbitrary JavaScript effects already made to the page; reload to clear them.
 
 Extension packages and namespaced `chrome.storage` data are saved in the current site's `localStorage`. This is origin-specific storage, not a browser-wide extension profile, and it is readable from page JavaScript on that origin. Only install code you trust. The parser also enforces 32 MiB package, 2 MiB per relevant file, and 3 MiB total unpacked text limits.
-
 ## Installation on iPad Safari
 
 1. Download or open [`ipad-dev-tools-loader-bookmarklet.txt`](ipad-dev-tools-loader-bookmarklet.txt).
