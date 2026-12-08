@@ -101,7 +101,7 @@ Extension packages and namespaced `chrome.storage` data are saved in the current
 5. Save the bookmark.
 6. Open the page you want to inspect and tap the bookmarklet bookmark.
 
-The loader downloads [`ipad-devtools-min.js`](ipad-devtools-min.js) from the configured jsDelivr URL. After the bookmark is installed, ordinary source updates do not require you to replace the bookmarklet code; the generated implementation is rebuilt and published by the repository workflow.
+The loader downloads [`ipad-devtools-min.js`](ipad-devtools-min.js) from `https://cdn.jsdelivr.net/gh/AetherIncarnate/ipad-dev-tools@main/ipad-devtools-min.js`. A previously saved bookmark that points to the old `mikerotchburnes103/ipad-dev-tools` URL must be replaced once with the current loader; that old bookmark cannot redirect itself to this repository. Afterward, ordinary source updates do not require another bookmark edit because the generated implementation is rebuilt and published on `main`.
 
 The panel appears at the bottom of the page. Use the drag handle to resize it. The **Collapse** button leaves a small bottom bar, and **Close** removes the panel for the current page.
 
@@ -118,6 +118,7 @@ If Safari strips the `javascript:` prefix while editing the bookmark, restore th
 | [`tampermonkey-compatibility-evaluation.md`](tampermonkey-compatibility-evaluation.md) | Detailed compatibility evaluation and known limitations. |
 | [`userscript-compatibility-report.md`](userscript-compatibility-report.md) | Userscript API and regression notes. |
 | [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, URL matching, ID validation, and storage shims. |
+| [`tests/loader.test.cjs`](tests/loader.test.cjs) | Guards the bookmarklet loader URL and verifies that the generated bundle contains Extensions navigation. |
 
 For normal iPad use, install the linked loader bookmarklet. The readable source and generated implementation are provided for review, maintenance, and automated publishing.
 
@@ -128,11 +129,12 @@ The implementation uses vanilla JavaScript, DOM APIs, Shadow DOM, browser storag
 When changing the implementation:
 
 1. Edit [`ipad-devtools-source.js`](ipad-devtools-source.js).
-2. Run a JavaScript syntax check and the focused extension-package tests:
+2. Run JavaScript syntax checks and the test suite:
 
    ```bash
    node --check ipad-devtools-source.js
-   node --test tests/extension-package.test.cjs
+   node --check ipad-devtools-min.js
+   node --test tests/*.test.cjs
    ```
 
 3. Regenerate [`ipad-devtools-min.js`](ipad-devtools-min.js) from the source with the same Terser command used by the workflow before shipping a branch build. The workflow also rebuilds it on `main`.

@@ -5,7 +5,9 @@ on:
     branches: [main]
     paths:
       - ipad-devtools-source.js
+      - ipad-dev-tools-loader-bookmarklet.txt
       - tests/extension-package.test.cjs
+      - tests/loader.test.cjs
       - .github/workflows/build-min.yml
 
 permissions:
@@ -23,10 +25,11 @@ jobs:
         with:
           node-version: 20
 
-      - name: Check source and extension-package tests
+      - name: Check source and tests
         run: |
           node --check ipad-devtools-source.js
-          node --test tests/extension-package.test.cjs
+          node --check ipad-devtools-min.js
+          node --test tests/*.test.cjs
 
       - name: Minify source
         run: |
