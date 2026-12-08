@@ -515,7 +515,7 @@ wrap.innerHTML=`<div id="dragbar"><div id="draghandle"></div></div><div id="topb
 </div>
 </div><div id="styles-pane"></div><div id="sources-pane"><div id="sources-tools" class="tool-row"><input id="sources-search" class="panel-search" type="search" placeholder="Search sources..." autocapitalize="off" autocorrect="off" spellcheck="false"><button class="mini" data-sources-action="refresh">${ICONS.refresh}<span>Refresh</span></button></div><div id="sources-list"></div></div><div id="performance-pane"><div id="performance-tools" class="tool-row"><button class="mini" data-performance-action="refresh">${ICONS.refresh}<span>Refresh</span></button></div><div id="performance-list"></div></div><div id="userscripts-pane"><div id="userscripts-tools" class="tool-row"><span class="tool-label">Tampermonkey user scripts</span><button class="mini" data-userscript-action="import">${ICONS.download}<span>Import .user.js</span></button><button class="mini" data-userscript-action="import-url">${ICONS.link}<span>Import URL</span></button><button class="mini" data-userscript-action="new">${ICONS.plus}<span>New script</span></button><button class="mini" data-userscript-action="export-all">${ICONS.download}<span>Export all</span></button><button class="mini" data-userscript-action="check-updates">${ICONS.refresh}<span>Check updates</span></button><input id="userscript-file" class="settings-file" type="file" accept=".user.js,.js,application/javascript,text/javascript,application/json"></div><div id="user-script-url-import" class="url-import-form" hidden><input id="user-script-url-input" class="editor-input" type="url" placeholder="https://example.com/script.user.js" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="mini" data-userscript-url-action="import">Fetch and import</button><button class="mini" data-userscript-url-action="cancel">Cancel</button><span id="user-script-url-status" class="url-import-status" aria-live="polite"></span></div><div id="user-script-runtime" class="user-script-runtime"><div class="user-script-runtime-head"><span>Currently running</span><button class="mini" data-userscript-runtime-action="disable-all">Disable all</button></div><div id="user-script-runtime-list" class="user-script-runtime-list"></div><div class="user-script-runtime-note">Disable stops future runs and runner-managed hooks. Arbitrary page listeners, timers, and changes already created by a script may require a page reload.</div></div><div class="tool-row"><select id="user-script-select" class="user-script-select"><option value="">Choose a user script...</option></select><button class="mini" data-userscript-action="run" disabled>Run selected</button><button class="mini" data-userscript-action="toggle" disabled>Enable</button><button class="mini" data-userscript-action="delete" disabled>Delete</button><button class="mini" data-userscript-action="export-selected" disabled>Export selected</button><button class="mini" data-userscript-action="check-update" disabled>Check update</button><button class="mini" data-userscript-action="run-matching">Run matching enabled</button></div><div id="user-script-info" class="user-script-info">Import a Tampermonkey .user.js file or create a new user script.</div><div id="user-script-action-status" class="url-import-status" aria-live="polite"></div><div id="user-script-commands" class="user-script-commands"></div><div id="user-script-tabs-bar" class="user-script-tabs-bar"></div><div id="user-script-subtabs" class="user-script-subtabs"><button class="tab-sub" data-us-tab="all">${ICONS.folder}<span>All Scripts</span></button><button class="tab-sub active" data-us-tab="editor">${ICONS.elements}<span>Editor</span></button><button class="tab-sub" data-us-tab="settings">${ICONS.gear}<span>Settings</span></button><button class="tab-sub" data-us-tab="storage">${ICONS.storage}<span>Storage <span id="us-storage-badge" class="us-badge">0</span></span></button></div>
 <div id="us-view-all" class="us-subview" hidden><div class="tool-row" style="padding:8px 12px;background:#16191f;border-bottom:1px solid #262b34;gap:8px;"><span class="tool-label" id="us-all-summary">All installed userscripts</span><button class="mini" data-userscript-action="run-matching">${ICONS.play}<span>Run matching now</span></button><button class="mini" data-userscript-action="enable-all">Enable all</button><button class="mini" data-userscript-action="disable-all">Disable all</button><button class="mini" data-userscript-action="check-updates">Check updates</button><button class="mini" data-userscript-action="new">+ New script</button></div><div id="us-view-all-list" class="us-all-list"></div><div class="us-all-global-settings" style="padding:12px;border-top:1px solid #262b34;background:#101318;"><div style="font-weight:700;font-size:12px;margin-bottom:8px;color:#c9d1d9;">Manager settings (all scripts)</div><div class="editor-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;"><label style="margin:0;">Automatic update checks<select id="us-global-update-mode" class="editor-input" style="padding:4px 6px;"><option value="trusted-auto">Trusted automatic updates</option><option value="manual">Manual check only</option></select></label><label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="us-global-pagescripts" checked><span>Allow page script execution & CSP fallback</span></label><label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="us-global-keyhelper"><span>Virtual keyboard game controls dock</span></label></div><div style="display:flex;gap:8px;margin-top:10px;"><button class="mini" data-userscript-action="export-all">Export all scripts (.json)</button><button class="mini" data-userscript-action="import">Import file</button><button class="mini" data-userscript-action="erase-all" style="color:#f85149;margin-left:auto;">Erase all scripts</button></div></div></div><div id="us-view-editor" class="us-subview"><textarea id="user-script-editor" class="editor-textarea user-script-editor" spellcheck="false" autocapitalize="off" autocorrect="off" disabled></textarea><div class="editor-actions"><button class="btn" data-userscript-action="save" disabled>Save script</button><button class="btn" data-userscript-action="rollback" disabled>Rollback update</button></div><div class="user-script-note">Import URL accepts a Tampermonkey metadata script or any CORS-readable raw text; raw text gets a generated current-site match and grant-none metadata. Metadata is parsed from the Tampermonkey block. Match and include rules are checked before running. Bookmarklets run after injection, so document-start timing and background execution are not available. @require and @resource files are fetched only when the browser permits them; cross-origin requests still require @connect and server CORS. Cookie APIs are limited to non-HttpOnly document.cookie values. Browser-level request interception before bookmarklet launch and other unsupported GM permissions are not emulated. Scripts are stored for this site and can be exported for backup or transfer.</div></div><div id="us-view-settings" class="us-subview" hidden><div class="us-settings-pane"><div class="us-settings-section"><div class="us-settings-section-title">Execution & Timing</div><div class="us-settings-grid"><label class="us-setting-row" style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="us-setting-enabled"><span class="us-setting-label" style="color:${C.text};">Enabled</span></label><label class="us-setting-row"><span class="us-setting-label">Run-at override</span><select id="us-setting-runat" class="editor-input" style="padding:4px 6px;"><option value="">Default (from metadata)</option><option value="document-start">document-start</option><option value="document-body">document-body</option><option value="document-end">document-end</option><option value="document-idle">document-idle</option><option value="context-menu">context-menu</option></select></label><label class="us-setting-row"><span class="us-setting-label">Injection mode</span><select id="us-setting-unwrap" class="editor-input" style="padding:4px 6px;"><option value="">Default (from metadata)</option><option value="unwrap">Page context (Unwrap)</option><option value="sandbox">Isolated / Sandboxed</option></select></label></div></div><div class="us-settings-section"><div class="us-settings-section-title">Includes / Matches (User Rules)</div><div class="us-setting-help">Original script matches: <span id="us-meta-matches" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user includes / matches (one per line):</span><textarea id="us-setting-matches" class="editor-textarea us-settings-box" placeholder="*://*.battledudes.io/*" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Excludes (User Rules)</div><div class="us-setting-help">Original script excludes: <span id="us-meta-excludes" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user excludes (one per line):</span><textarea id="us-setting-excludes" class="editor-textarea us-settings-box" placeholder="https://example.com/logout*" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Connect Rules</div><div class="us-setting-help">Original script connects: <span id="us-meta-connects" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user connects (one per line):</span><textarea id="us-setting-connects" class="editor-textarea us-settings-box" placeholder="api.example.com" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Grants & Permissions</div><div class="us-setting-help">Original script grants: <span id="us-meta-grants" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user grants (one per line):</span><textarea id="us-setting-grants" class="editor-textarea us-settings-box" placeholder="GM_setValue&#10;GM_getValue&#10;unsafeWindow" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Registered Menu Commands</div><div id="us-settings-commands-list" class="us-commands-container"></div></div><div class="editor-actions"><button class="btn" data-userscript-settings-action="save">Save Settings</button><button class="btn" data-userscript-settings-action="reset">Reset to Defaults</button></div></div></div><div id="us-view-storage" class="us-subview" hidden><div class="tool-row us-storage-toolbar"><input id="us-storage-search" class="panel-search" type="search" placeholder="Search storage keys/values..." autocapitalize="off" autocorrect="off" spellcheck="false"><button class="mini" data-userscript-storage-action="add">Add Value</button><button class="mini" data-userscript-storage-action="clear">Clear All</button><button class="mini" data-userscript-storage-action="export">Export JSON</button><button class="mini" data-userscript-storage-action="import">Import JSON</button><button class="mini" data-userscript-storage-action="refresh">Refresh</button><input id="us-storage-file" class="settings-file" type="file" accept=".json,application/json"></div><div id="us-storage-list" class="us-storage-list"></div></div></div><div id="extensions-pane">
-<div class="extension-note">Extensions from Google and Firefox can be searched and quick-added here. Only declared content scripts are unpacked and injected into this page after install; background/service workers, popups, isolated worlds, browser permissions, and full extension UI are not emulated. Read the requested permissions and review the source before adding. Disabling or removing an extension cannot undo JavaScript already run on the page; reload to clear effects. ZIP checks validate file integrity, not a publisher signature.</div>
+<div class="extension-note">Store searches and package downloads use a WISP-over-WebSocket tunnel, similar to GUST. The pinned Epoxy TLS client is loaded from jsDelivr on demand, then requests use public WISP relays; relays can see destination hosts and traffic metadata. HTTPS content remains TLS-protected to the store. If Chrome Web Store results are unreadable, the search can fall back to DuckDuckGo, which receives the query. This tunnel only handles store searches/downloads; installed content scripts still run under the page’s own network policy. Only declared content scripts are unpacked and injected into this page after install; background/service workers, popups, isolated worlds, browser permissions, and full extension UI are not emulated. Review permissions and source before adding. Removing an extension cannot undo code already run; reload to clear effects. ZIP checks validate file integrity, not a publisher signature.</div>
 <div class="extension-store-tabs" role="tablist" aria-label="Extension store">
 <button class="mini active" type="button" data-extension-store="google" aria-pressed="true">Google Chrome Web Store</button>
 <button class="mini" type="button" data-extension-store="firefox" aria-pressed="false">Firefox Add-ons</button>
@@ -1284,6 +1284,11 @@ function cleanExtensionSearchText(value) {
     .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, ' ')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<[^>]*>/g, ' ')
+    .replace(/\\u002f/gi, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u003a/gi, ':')
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\\//g, '/')
     .replace(/&nbsp;|&#160;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;|&#34;/gi, '"')
@@ -1292,11 +1297,76 @@ function cleanExtensionSearchText(value) {
     .replace(/&gt;/gi, '>')
     .replace(/&#(\d+);/g, (_, number) => String.fromCharCode(Number(number)))
     .replace(/&#x([\da-f]+);/gi, (_, number) => String.fromCharCode(parseInt(number, 16)))
-    .replace(/\u003c/gi, '<')
-    .replace(/\u003e/gi, '>')
-    .replace(/\u0026/gi, '&')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function resolveGoogleStoreResultLink(input) {
+  let candidate = cleanExtensionSearchText(input).trim();
+  for (let redirectDepth = 0; redirectDepth < 4; redirectDepth++) {
+    let url;
+    try { url = new URL(candidate, 'https://chromewebstore.google.com/'); }
+    catch (error) { return null; }
+    const host = url.hostname.toLowerCase();
+    if (url.protocol === 'https:' && (host === 'chromewebstore.google.com' || host === 'chrome.google.com')) {
+      const id = extractExtensionId(url.href);
+      return id ? { id, url: `https://chromewebstore.google.com/detail/${id}` } : null;
+    }
+    if (url.protocol !== 'https:' || !['duckduckgo.com', 'www.duckduckgo.com', 'google.com', 'www.google.com'].includes(host)) return null;
+    const next = url.searchParams.get('uddg') || url.searchParams.get('url') || url.searchParams.get('q');
+    if (!next || next === candidate) return null;
+    candidate = next;
+  }
+  return null;
+}
+
+function readEmbeddedJsonValue(source, start) {
+  const opening = source[start];
+  if (opening !== '{' && opening !== '[') return '';
+  const stack = [];
+  let quoted = false;
+  let escaped = false;
+  for (let index = start; index < source.length; index++) {
+    const character = source[index];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (character === '\\') escaped = true;
+      else if (character === '"') quoted = false;
+      continue;
+    }
+    if (character === '"') { quoted = true; continue; }
+    if (character === '{' || character === '[') stack.push(character);
+    else if (character === '}' || character === ']') {
+      const expected = character === '}' ? '{' : '[';
+      if (stack.pop() !== expected) return '';
+      if (!stack.length) return source.slice(start, index + 1);
+    }
+  }
+  return '';
+}
+
+function collectGoogleStoreResultsFromJson(value, add, state = { nodes: 0 }) {
+  if (!value || typeof value !== 'object' || state.nodes++ > 40000) return;
+  if (Array.isArray(value)) {
+    for (let index = 0; index < value.length; index++) {
+      const item = value[index];
+      if (typeof item === 'string' && /^[a-p]{32}$/i.test(item)) {
+        const nearby = [value[index - 1], value[index + 1]].find(candidate =>
+          typeof candidate === 'string' && candidate.trim() && candidate.length <= 180 && !/^[a-p]{32}$/i.test(candidate) && !/^https?:\/\//i.test(candidate)
+        );
+        if (nearby) add(item.toLowerCase(), nearby);
+      } else collectGoogleStoreResultsFromJson(item, add, state);
+    }
+    return;
+  }
+  const keys = Object.keys(value);
+  const idKey = keys.find(key => /^(?:id|itemid|extensionid|extension_id|appid|app_id)$/i.test(key));
+  const nameKey = keys.find(key => /^(?:name|title|displayname|display_name)$/i.test(key));
+  if (idKey && nameKey && typeof value[idKey] === 'string' && /^[a-p]{32}$/i.test(value[idKey])) {
+    const name = typeof value[nameKey] === 'string' ? value[nameKey] : '';
+    add(value[idKey].toLowerCase(), name);
+  }
+  keys.forEach(key => collectGoogleStoreResultsFromJson(value[key], add, state));
 }
 
 function parseGoogleStoreSearchResults(html) {
@@ -1304,13 +1374,14 @@ function parseGoogleStoreSearchResults(html) {
   const results = [];
   const seen = new Set();
   const add = (id, name) => {
-    if (!id || seen.has(id) || results.length >= 24) return;
+    id = String(id || '').toLowerCase();
+    if (!/^[a-p]{32}$/.test(id) || seen.has(id) || results.length >= 24) return;
     seen.add(id);
     const cleanedName = cleanExtensionSearchText(name);
     results.push({
       store: 'google',
       id,
-      name: cleanedName && cleanedName.length <= 180 && !/^(?:add to chrome|open|details|learn more)$/i.test(cleanedName)
+      name: cleanedName && cleanedName.length <= 180 && !/^(?:add to chrome|open|details|learn more|view in store)$/i.test(cleanedName)
         ? cleanedName
         : `Chrome extension ${id}`,
       summary: '',
@@ -1324,25 +1395,56 @@ function parseGoogleStoreSearchResults(html) {
     const attributes = anchor[1] || '';
     const hrefMatch = attributes.match(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
     if (!hrefMatch) continue;
-    const href = (hrefMatch[1] || hrefMatch[2] || hrefMatch[3] || '').replace(/&amp;/gi, '&');
-    let absolute;
-    try { absolute = new URL(href, 'https://chromewebstore.google.com/').href; }
-    catch (error) { continue; }
-    const id = extractExtensionId(absolute);
-    if (!id) continue;
+    const href = hrefMatch[1] || hrefMatch[2] || hrefMatch[3] || '';
+    const target = resolveGoogleStoreResultLink(href);
+    if (!target) continue;
     const labelMatch = attributes.match(/\b(?:aria-label|title)\s*=\s*(?:"([^"]*)"|'([^']*)')/i);
     const label = labelMatch ? (labelMatch[1] || labelMatch[2] || '') : '';
-    add(id, label || anchor[2]);
+    add(target.id, label || anchor[2]);
   }
 
+  const markdownLinks = /\[([^\]\n]{1,240})\]\((https?:\/\/[^\s)]+)\)/gi;
+  let markdownLink;
+  while ((markdownLink = markdownLinks.exec(markup))) {
+    const target = resolveGoogleStoreResultLink(markdownLink[2]);
+    if (target) add(target.id, markdownLink[1]);
+  }
+
+  const decodedMarkup = markup
+    .replace(/\\u002f/gi, '/')
+    .replace(/\\u0026/gi, '&')
+    .replace(/\\u003a/gi, ':')
+    .replace(/\\u003d/gi, '=')
+    .replace(/\\\//g, '/')
+    .replace(/&amp;/gi, '&');
   const detailPathPatterns = [
     /https?:\/\/(?:chromewebstore\.google\.com|chrome\.google\.com)\/(?:webstore\/)?detail\/[^"'<>\s?#]+\/([a-p]{32})(?=[/?#"'<>\s]|$)/gi,
     /["']\/(?:webstore\/)?detail\/[^"'<>\s?#]+\/([a-p]{32})(?=[/?#"'<>\s]|$)/gi
   ];
   detailPathPatterns.forEach(pattern => {
     let pathMatch;
-    while ((pathMatch = pattern.exec(markup))) add(pathMatch[1].toLowerCase(), '');
+    while ((pathMatch = pattern.exec(decodedMarkup))) add(pathMatch[1], '');
   });
+
+  const scriptPattern = /<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi;
+  let script;
+  while ((script = scriptPattern.exec(markup))) {
+    const body = script[1] || '';
+    const candidates = [body.trim()];
+    const dataPattern = /\bdata\s*:\s*/gi;
+    let dataMatch;
+    while ((dataMatch = dataPattern.exec(body))) {
+      let start = dataMatch.index + dataMatch[0].length;
+      while (/\s/.test(body[start] || '')) start++;
+      const json = readEmbeddedJsonValue(body, start);
+      if (json) candidates.push(json);
+    }
+    for (const candidate of candidates) {
+      if (!candidate || (candidate[0] !== '{' && candidate[0] !== '[')) continue;
+      try { collectGoogleStoreResultsFromJson(JSON.parse(candidate), add); }
+      catch (error) {}
+    }
+  }
   return results;
 }
 
@@ -1412,6 +1514,16 @@ function normalizeFirefoxAddonResult(addon) {
     storeUrl: `https://addons.mozilla.org/firefox/addon/${encodeURIComponent(slug)}/`,
     downloadUrl: normalizeFirefoxDownloadUrl(file.url)
   };
+}
+
+function firefoxAddonSearchUrl(query) {
+  const url = new URL('https://addons.mozilla.org/api/v5/addons/search/');
+  url.searchParams.set('q', String(query || '').slice(0, 100));
+  url.searchParams.set('type', 'extension');
+  url.searchParams.set('page_size', '12');
+  url.searchParams.set('lang', 'en-US');
+  url.searchParams.set('sort', 'users');
+  return url.href;
 }
 // EXTENSION_DISCOVERY_TEST_END
 
@@ -1518,42 +1630,188 @@ function setExtensionInstallStatus(message, color = '#38bdf8') {
   statusEl.textContent = message || '';
 }
 
-async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatus, sourceLabel) {
-  let directError = null;
-  for (const viaRelay of [false, true]) {
-    if (viaRelay) {
-      setStatus?.(`The direct ${sourceLabel} request failed. Retrying through the public AllOrigins CORS relay; the relay receives this public store URL.`, '#dfb85c');
+// EXTENSION_WISP_TEST_START
+const EXTENSION_WISP_MODULE_URL = 'https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js';
+const EXTENSION_WISP_RELAYS = [
+  'wss://freewisp.org/',
+  'wss://anura.pro/',
+  'wss://wisp.terbiumon.top/wisp/'
+];
+const EXTENSION_WISP_STORAGE_KEY = 'ipad-devtools-extension-wisp-relay';
+const EXTENSION_WISP_INIT_TIMEOUT_MS = 35000;
+const EXTENSION_FETCH_TIMEOUT_MS = 24000;
+const EXTENSION_FETCH_ATTEMPT_TIMEOUT_MS = 8000;
+let extensionWispModulePromise = null;
+
+function extensionPromiseWithTimeout(promise, timeoutMs, message) {
+  return new Promise((resolve, reject) => {
+    const timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
+    Promise.resolve(promise).then(
+      value => { clearTimeout(timeoutId); resolve(value); },
+      error => { clearTimeout(timeoutId); reject(error); }
+    );
+  });
+}
+
+async function loadExtensionWispApi(runtime = {}) {
+  const load = runtime.loadModule || (moduleUrl => import(moduleUrl));
+  const initialize = async () => {
+    const api = await load(EXTENSION_WISP_MODULE_URL);
+    if (!api || typeof api.EpoxyClient !== 'function' || typeof api.EpoxyClientOptions !== 'function') {
+      throw new Error('The WISP client module did not expose EpoxyClient.');
     }
-    const requestUrl = viaRelay ? 'https://api.allorigins.win/raw?url=' + encodeURIComponent(url) : url;
+    if (typeof api.default === 'function') await api.default();
+    return api;
+  };
+  if (runtime.loadModule) {
+    return extensionPromiseWithTimeout(
+      initialize(),
+      runtime.initTimeoutMs || EXTENSION_WISP_INIT_TIMEOUT_MS,
+      'The WISP client module took too long to initialize.'
+    );
+  }
+  if (!extensionWispModulePromise) {
+    const pending = extensionPromiseWithTimeout(
+      initialize(),
+      EXTENSION_WISP_INIT_TIMEOUT_MS,
+      'The WISP client module took too long to initialize. Check that this page allows the pinned jsDelivr module and WebAssembly.'
+    );
+    extensionWispModulePromise = pending;
+    pending.catch(() => {
+      if (extensionWispModulePromise === pending) extensionWispModulePromise = null;
+    });
+  }
+  return extensionWispModulePromise;
+}
+
+function getExtensionWispRelayCandidates(runtime = {}) {
+  const relays = Array.isArray(runtime.relays) ? runtime.relays : EXTENSION_WISP_RELAYS;
+  const valid = Array.from(new Set(relays.filter(value => {
+    try { return new URL(value).protocol === 'wss:'; }
+    catch (error) { return false; }
+  })));
+  let preferred = '';
+  if (typeof runtime.getLastRelay === 'function') {
+    try { preferred = runtime.getLastRelay() || ''; } catch (error) {}
+  } else {
+    try { preferred = localStorage.getItem(EXTENSION_WISP_STORAGE_KEY) || ''; } catch (error) {}
+  }
+  if (valid.includes(preferred)) return [preferred, ...valid.filter(relay => relay !== preferred)];
+  return valid;
+}
+
+function rememberExtensionWispRelay(relay, runtime = {}) {
+  if (typeof runtime.setLastRelay === 'function') {
+    try { runtime.setLastRelay(relay); } catch (error) {}
+    return;
+  }
+  try { localStorage.setItem(EXTENSION_WISP_STORAGE_KEY, relay); } catch (error) {}
+}
+
+function createExtensionWispClient(api, relay, runtime = {}) {
+  if (typeof runtime.createClient === 'function') return runtime.createClient(relay, api);
+  const options = new api.EpoxyClientOptions();
+  options.wisp_v2 = false;
+  options.udp_extension_required = false;
+  return new api.EpoxyClient(relay, options);
+}
+
+function extensionWispRelayLabel(relay) {
+  try { return new URL(relay).host; }
+  catch (error) { return String(relay || 'WISP relay'); }
+}
+
+async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatus, sourceLabel, validate, runtime = {}) {
+  let targetUrl;
+  try { targetUrl = new URL(url); }
+  catch (error) { throw new Error(`${sourceLabel} must use a valid HTTPS URL.`); }
+  if (targetUrl.protocol !== 'https:' || targetUrl.username || targetUrl.password) {
+    throw new Error('Only credential-free HTTPS store requests can use the WISP tunnel.');
+  }
+  let api;
+  try {
+    setStatus?.('Loading the pinned WISP-over-WebSocket transport…', '#dfb85c');
+    api = await loadExtensionWispApi(runtime);
+  } catch (error) {
+    throw new Error(`${sourceLabel} needs the WISP tunnel client, but it could not be loaded. ${error && (error.message || error) || error}`);
+  }
+
+  const relays = getExtensionWispRelayCandidates(runtime);
+  if (!relays.length) throw new Error('No secure WISP relay endpoints are configured.');
+  const startedAt = Date.now();
+  const errors = [];
+
+  for (const relay of relays) {
+    const remaining = EXTENSION_FETCH_TIMEOUT_MS - (Date.now() - startedAt);
+    if (remaining <= 0) {
+      errors.push('the WISP retry window expired');
+      break;
+    }
+    const timeout = Math.max(1, Math.min(EXTENSION_FETCH_ATTEMPT_TIMEOUT_MS, remaining));
+    const attemptStartedAt = Date.now();
+    let controller = null;
+    let timeoutId = 0;
+    let client = null;
     try {
-      const response = await fetch(requestUrl, { mode: 'cors', credentials: 'omit', cache: 'no-store', redirect: 'follow' });
-      if (!response.ok) throw new Error(`${viaRelay ? 'The public relay' : sourceLabel} returned HTTP ${response.status}.`);
-      const contentLength = Number(response.headers && response.headers.get('content-length')) || 0;
+      setStatus?.(`Fetching ${sourceLabel} through WISP relay ${extensionWispRelayLabel(relay)}…`, '#dfb85c');
+      client = createExtensionWispClient(api, relay, runtime);
+      const options = { credentials: 'omit', cache: 'no-store', redirect: 'follow' };
+      if (typeof AbortController === 'function') {
+        controller = new AbortController();
+        options.signal = controller.signal;
+        timeoutId = setTimeout(() => controller.abort(), timeout);
+      }
+      const response = await extensionPromiseWithTimeout(
+        client.fetch(url, options),
+        timeout,
+        `${extensionWispRelayLabel(relay)} timed out after ${Math.ceil(timeout / 1000)} seconds.`
+      );
+      if (!response || !response.ok) throw new Error(`${extensionWispRelayLabel(relay)} returned HTTP ${response && response.status || 'no response'}.`);
+      if (response.url) {
+        const finalUrl = new URL(response.url);
+        if (finalUrl.protocol !== 'https:' || finalUrl.username || finalUrl.password) {
+          throw new Error('The store redirected to a non-HTTPS or credentialed URL.');
+        }
+      }
+      let contentLength = 0;
+      try { contentLength = Number(response.headers && response.headers.get('content-length')) || 0; } catch (error) {}
       if (contentLength > maxBytes) {
         const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
         error.code = 'EXTENSION_SIZE_LIMIT';
         throw error;
       }
-      const data = responseType === 'text' ? await response.text() : await response.arrayBuffer();
+      const bodyPromise = responseType === 'text' ? response.text() : response.arrayBuffer();
+      const bodyTimeout = Math.max(1, timeout - (Date.now() - attemptStartedAt));
+      const data = await extensionPromiseWithTimeout(
+        bodyPromise,
+        bodyTimeout,
+        `${extensionWispRelayLabel(relay)} timed out while reading the response.`
+      );
+      if (timeoutId) { clearTimeout(timeoutId); timeoutId = 0; }
       const size = responseType === 'text' ? new Blob([data]).size : data.byteLength;
       if (size > maxBytes) {
         const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
         error.code = 'EXTENSION_SIZE_LIMIT';
         throw error;
       }
-      return { data, usedRelay: viaRelay };
+      const validated = validate ? await validate(data) : undefined;
+      rememberExtensionWispRelay(relay, runtime);
+      return { data, validated, wispRelay: relay };
     } catch (error) {
       if (error && error.code === 'EXTENSION_SIZE_LIMIT') throw error;
-      if (!viaRelay) {
-        directError = error;
-        continue;
-      }
-      throw new Error(`Direct request failed: ${directError && (directError.message || directError) || 'unknown error'}; public relay failed: ${error && (error.message || error) || 'unknown error'}.`);
+      const detail = error && error.name === 'AbortError'
+        ? `timed out after ${Math.ceil(timeout / 1000)} seconds`
+        : String(error && (error.message || error) || 'unknown tunnel error');
+      errors.push(`${extensionWispRelayLabel(relay)}: ${detail}`);
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
+      try { client?.free?.(); } catch (error) {}
     }
   }
-  throw directError || new Error(`${sourceLabel} request failed.`);
+  throw new Error(`${sourceLabel} could not be fetched through the WISP tunnel. ${errors.join(' · ')}. Check the network or try again later.`);
 }
-
+// EXTENSION_WISP_TEST_END
+// EXTENSION_STORE_SEARCH_TEST_START
 function extensionStoreSearchUrl(store, query) {
   const value = String(query || '').trim();
   return store === 'firefox'
@@ -1561,27 +1819,73 @@ function extensionStoreSearchUrl(store, query) {
     : `https://chromewebstore.google.com/search/${encodeURIComponent(value)}`;
 }
 
-async function searchGoogleStore(query, setStatus) {
-  const url = extensionStoreSearchUrl('google', query);
-  const { data, usedRelay } = await fetchExtensionStoreResource(url, 'text', 8 * 1024 * 1024, setStatus, 'Google Chrome Web Store search');
-  return { results: parseGoogleStoreSearchResults(data), usedRelay };
+async function searchGoogleStore(query, setStatus, fetchResource = fetchExtensionStoreResource) {
+  const storeUrl = extensionStoreSearchUrl('google', query);
+  let storeError;
+  try {
+    const response = await fetchResource(
+      storeUrl,
+      'text',
+      8 * 1024 * 1024,
+      setStatus,
+      'Google Chrome Web Store search',
+      html => {
+        const results = parseGoogleStoreSearchResults(html);
+        if (!results.length) throw new Error('The store response had no readable extension results.');
+        return results;
+      }
+    );
+    return { results: response.validated, wispRelay: response.wispRelay, searchSource: 'Google Chrome Web Store' };
+  } catch (error) {
+    storeError = error && (error.message || error) || 'no results returned';
+  }
+
+  const indexedQuery = `site:chromewebstore.google.com/detail ${String(query || '').trim()}`;
+  const indexUrl = `https://html.duckduckgo.com/html/?q=${encodeURIComponent(indexedQuery)}`;
+  setStatus?.('The Chrome Web Store did not expose readable results; retrying through a public search index…', '#dfb85c');
+  try {
+    const response = await fetchResource(
+      indexUrl,
+      'text',
+      8 * 1024 * 1024,
+      setStatus,
+      'Chrome Web Store public-index search',
+      html => {
+        const results = parseGoogleStoreSearchResults(html);
+        if (!results.length) throw new Error('The public index did not return any Chrome Web Store listings.');
+        return results;
+      }
+    );
+    return {
+      results: response.validated,
+      wispRelay: response.wispRelay,
+      searchSource: 'public search index'
+    };
+  } catch (error) {
+    throw new Error(`Chrome Web Store search failed (${storeError}). Public-index fallback failed (${error && (error.message || error) || error}).`);
+  }
 }
 
-async function searchFirefoxAddons(query, setStatus) {
-  const url = new URL('https://addons.mozilla.org/api/v5/addons/search/');
-  url.searchParams.set('q', String(query || '').slice(0, 100));
-  url.searchParams.set('type', 'extension');
-  url.searchParams.set('app', 'firefox');
-  url.searchParams.set('page_size', '12');
-  url.searchParams.set('lang', 'en-US');
-  const { data, usedRelay } = await fetchExtensionStoreResource(url.href, 'text', 4 * 1024 * 1024, setStatus, 'Firefox Add-ons search');
-  let payload;
-  try { payload = JSON.parse(data); }
-  catch (error) { throw new Error(`Firefox Add-ons returned unreadable search data: ${error && error.message || error}`); }
-  if (!payload || !Array.isArray(payload.results)) throw new Error('Firefox Add-ons returned no result list.');
-  return { results: payload.results.map(normalizeFirefoxAddonResult).filter(Boolean).slice(0, 12), usedRelay };
+async function searchFirefoxAddons(query, setStatus, fetchResource = fetchExtensionStoreResource) {
+  const url = firefoxAddonSearchUrl(query);
+  const response = await fetchResource(
+    url,
+    'text',
+    4 * 1024 * 1024,
+    setStatus,
+    'Firefox Add-ons search',
+    data => {
+      let payload;
+      try { payload = JSON.parse(data); }
+      catch (error) { throw new Error(`Firefox Add-ons returned unreadable search data: ${error && error.message || error}`); }
+      if (!payload || !Array.isArray(payload.results)) throw new Error('Firefox Add-ons returned no result list.');
+      return payload.results.map(normalizeFirefoxAddonResult).filter(Boolean).slice(0, 12);
+    }
+  );
+  return { results: response.validated, wispRelay: response.wispRelay, searchSource: 'Firefox Add-ons' };
 }
 
+// EXTENSION_STORE_SEARCH_TEST_END
 function setExtensionSearchStatus(message, state = '') {
   const status = $('#extension-search-status');
   if (!status) return;
@@ -1666,8 +1970,9 @@ async function searchExtensionStore() {
     setExtensionInstallStatus('');
     extensionSearchResults = response.results || [];
     renderExtensionSearchResults(store, extensionSearchResults, query);
-    const suffix = response.usedRelay ? ' Search was fetched through the public CORS relay.' : '';
-    setExtensionSearchStatus(`Found ${extensionSearchResults.length} ${extensionSearchResults.length === 1 ? 'result' : 'results'}.${suffix}`, 'success');
+    const viaWisp = response.wispRelay ? ` via WISP relay ${extensionWispRelayLabel(response.wispRelay)}` : '';
+    const source = response.searchSource === 'public search index' ? ' (Google-indexed Chrome Web Store listings)' : '';
+    setExtensionSearchStatus(`Found ${extensionSearchResults.length} ${extensionSearchResults.length === 1 ? 'result' : 'results'}${source}${viaWisp}.`, 'success');
   } catch (error) {
     if (requestId !== extensionSearchRequest || store !== extensionStore) return;
     setExtensionInstallStatus('');
@@ -1688,11 +1993,17 @@ async function installExtensionFromWebStore(input) {
   const crxUrl = `https://clients2.google.com/service/update2/crx?response=redirect&prodversion=120.0.0.0&acceptformat=crx3,crx2&x=id%3D${extensionId}%26uc`;
   try {
     setExtensionInstallStatus(`Fetching ${extensionId} from the Google Chrome Web Store…`);
-    const { data: packageBuffer, usedRelay } = await fetchExtensionStoreResource(crxUrl, 'arrayBuffer', MAX_EXTENSION_ARCHIVE_BYTES, setExtensionInstallStatus, 'Google Chrome Web Store package download');
-    setExtensionInstallStatus(`${usedRelay ? 'Downloaded through the public relay. ' : ''}Validating and unpacking the extension…`);
-    const files = await parseZipOrCrx(packageBuffer);
+    const response = await fetchExtensionStoreResource(
+      crxUrl,
+      'arrayBuffer',
+      MAX_EXTENSION_ARCHIVE_BYTES,
+      setExtensionInstallStatus,
+      'Google Chrome Web Store package download',
+      packageBuffer => parseZipOrCrx(packageBuffer)
+    );
+    const files = response.validated;
     await registerParsedExtension(files, extensionId, { source: 'Google Chrome Web Store' });
-    setExtensionInstallStatus(`Installed ${extensionId}${usedRelay ? ' through the public CORS relay' : ''}. Review its requested permissions and content-script match rules below.`, '#10b981');
+    setExtensionInstallStatus(`Installed ${extensionId}${response.wispRelay ? ` through WISP relay ${extensionWispRelayLabel(response.wispRelay)}` : ''}. Review its requested permissions and content-script match rules below.`, '#10b981');
     if (extensionSearchQuery) renderExtensionSearchResults(extensionStore, extensionSearchResults, extensionSearchQuery);
   } catch (error) {
     setExtensionInstallStatus(`Extension install failed: ${error && error.message || error}`, '#f43f5e');
@@ -1701,14 +2012,22 @@ async function installExtensionFromWebStore(input) {
 
 async function fetchFirefoxAddonDetails(slug, setStatus) {
   const url = `https://addons.mozilla.org/api/v5/addons/addon/${encodeURIComponent(slug)}/?lang=en-US&app=firefox`;
-  const { data, usedRelay } = await fetchExtensionStoreResource(url, 'text', 4 * 1024 * 1024, setStatus, 'Firefox Add-ons details');
-  let payload;
-  try { payload = JSON.parse(data); }
-  catch (error) { throw new Error(`Firefox Add-ons returned unreadable add-on data: ${error && error.message || error}`); }
-  const addon = normalizeFirefoxAddonResult(payload);
-  if (!addon) throw new Error('Firefox Add-ons did not return a supported extension listing.');
-  addon.usedRelayForDetails = usedRelay;
-  return addon;
+  const response = await fetchExtensionStoreResource(
+    url,
+    'text',
+    4 * 1024 * 1024,
+    setStatus,
+    'Firefox Add-ons details',
+    data => {
+      let payload;
+      try { payload = JSON.parse(data); }
+      catch (error) { throw new Error(`Firefox Add-ons returned unreadable add-on data: ${error && error.message || error}`); }
+      const addon = normalizeFirefoxAddonResult(payload);
+      if (!addon || !addon.downloadUrl) throw new Error('Firefox Add-ons did not return a supported extension listing and XPI URL.');
+      return addon;
+    }
+  );
+  return { ...response.validated, wispRelayForDetails: response.wispRelay };
 }
 
 async function installFirefoxAddonFromInput(input) {
@@ -1755,15 +2074,21 @@ async function installFirefoxAddon(result) {
   }
   try {
     setExtensionInstallStatus(`Fetching ${addon.name || addon.slug} v${addon.version || 'latest'} from Firefox Add-ons…`);
-    const { data: packageBuffer, usedRelay } = await fetchExtensionStoreResource(downloadUrl, 'arrayBuffer', MAX_EXTENSION_ARCHIVE_BYTES, setExtensionInstallStatus, 'Firefox Add-ons package download');
-    setExtensionInstallStatus(`${usedRelay ? 'Downloaded through the public relay. ' : ''}Validating and unpacking the Firefox extension…`);
-    const files = await parseZipOrCrx(packageBuffer);
+    const response = await fetchExtensionStoreResource(
+      downloadUrl,
+      'arrayBuffer',
+      MAX_EXTENSION_ARCHIVE_BYTES,
+      setExtensionInstallStatus,
+      'Firefox Add-ons package download',
+      packageBuffer => parseZipOrCrx(packageBuffer)
+    );
+    const files = response.validated;
     await registerParsedExtension(files, '', {
       source: 'Firefox Add-ons',
       stableId: firefoxAddonStableId(addon.slug)
     });
-    const usedAnyRelay = usedRelay || addon.usedRelayForDetails;
-    setExtensionInstallStatus(`Added ${addon.name || addon.slug} v${addon.version || ''} from Firefox Add-ons${usedAnyRelay ? ' through the public CORS relay' : ''}. Review the requested permissions and content-script match rules below.`, '#10b981');
+    const wispRelay = response.wispRelay || addon.wispRelayForDetails;
+    setExtensionInstallStatus(`Added ${addon.name || addon.slug} v${addon.version || ''} from Firefox Add-ons${wispRelay ? ` via WISP relay ${extensionWispRelayLabel(wispRelay)}` : ''}. Review the requested permissions and content-script match rules below.`, '#10b981');
     if (extensionSearchQuery) renderExtensionSearchResults(extensionStore, extensionSearchResults, extensionSearchQuery);
   } catch (error) {
     setExtensionInstallStatus(`Firefox extension install failed: ${error && error.message || error}`, '#f43f5e');

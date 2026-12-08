@@ -42,8 +42,51 @@ vm.runInContext(
     'this.firefoxAddonStableId = firefoxAddonStableId;\n' +
     'this.parseFirefoxAddonSlug = parseFirefoxAddonSlug;\n' +
     'this.normalizeFirefoxDownloadUrl = normalizeFirefoxDownloadUrl;\n' +
-    'this.normalizeFirefoxAddonResult = normalizeFirefoxAddonResult;',
+    'this.normalizeFirefoxAddonResult = normalizeFirefoxAddonResult;\n' +
+    'this.firefoxAddonSearchUrl = firefoxAddonSearchUrl;',
   discoveryContext
+);
+
+const storeSearchStart = source.indexOf('// EXTENSION_STORE_SEARCH_TEST_START');
+const storeSearchEnd = source.indexOf('// EXTENSION_STORE_SEARCH_TEST_END', storeSearchStart);
+assert.notEqual(storeSearchStart, -1, 'store search helper start marker exists');
+assert.notEqual(storeSearchEnd, -1, 'store search helper end marker exists');
+const wispStart = source.indexOf('// EXTENSION_WISP_TEST_START');
+const wispEnd = source.indexOf('// EXTENSION_WISP_TEST_END', wispStart);
+assert.notEqual(wispStart, -1, 'extension WISP helper start marker exists');
+assert.notEqual(wispEnd, -1, 'extension WISP helper end marker exists');
+let browserFetchCalls = 0;
+const wispStorageValues = new Map();
+const wispLocalStorage = {
+  getItem(key) { return wispStorageValues.has(key) ? wispStorageValues.get(key) : null; },
+  setItem(key, value) { wispStorageValues.set(key, String(value)); },
+  removeItem(key) { wispStorageValues.delete(key); }
+};
+const storeSearchContext = vm.createContext({
+  AbortController,
+  Blob,
+  Date,
+  Promise,
+  URL,
+  clearTimeout,
+  encodeURIComponent,
+  fetch: (...args) => { browserFetchCalls++; throw new Error(`Unexpected native fetch: ${args[0]}`); },
+  localStorage: wispLocalStorage,
+  setTimeout,
+  extractExtensionId: parserContext.extractExtensionId
+});
+vm.runInContext(
+  `${source.slice(discoveryStart, discoveryEnd)}\n` +
+    `${source.slice(wispStart, wispEnd)}\n` +
+    `${source.slice(storeSearchStart, storeSearchEnd)}\n` +
+    'this.fetchExtensionStoreResource = fetchExtensionStoreResource;\n' +
+    'this.EXTENSION_WISP_MODULE_URL = EXTENSION_WISP_MODULE_URL;\n' +
+    'this.EXTENSION_WISP_RELAYS = EXTENSION_WISP_RELAYS;\n' +
+    'this.parseGoogleStoreSearchResults = parseGoogleStoreSearchResults;\n' +
+    'this.searchGoogleStore = searchGoogleStore;\n' +
+    'this.searchFirefoxAddons = searchFirefoxAddons;\n' +
+    'this.firefoxAddonSearchUrl = firefoxAddonSearchUrl;',
+  storeSearchContext
 );
 
 const storageStart = source.indexOf('// EXTENSION_STORAGE_TEST_START');
@@ -399,6 +442,215 @@ test('parses Google Chrome Web Store results from trusted store links only', () 
   assert.equal(results[0].name, 'Reader & Tools');
   assert.equal(results[0].storeUrl, `https://chromewebstore.google.com/detail/${firstId}`);
   assert.equal(results[1].name, `Chrome extension ${secondId}`, 'generic action labels are not mistaken for extension names');
+});
+
+test('finds Chrome Web Store results in search redirects, markdown, and embedded page JSON', () => {
+  const html = [
+    '<a href="/detail/reader-tools/abcdefghijklmnopabcdefghijklmnop" aria-label="Reader &amp; Tools"><span>Details</span></a>',
+    '<a href="https://duckduckgo.com/l/?uddg=https%3A%2F%2Fchromewebstore.google.com%2Fdetail%2Ffocus%2Fponmlkjihgfedcbaponmlkjihgfedcba">Focus mode</a>',
+    '[Night Reader](https://chromewebstore.google.com/detail/night-reader/abcdefghijklmnoaabcdefghijklmnoa)',
+    '<script>AF_initDataCallback({key:"ds:0",data:[{"id":"abcdefghijklmnoaabcdefghijklmnoa","name":"Night Reader"}],sideChannel:{}});</script>',
+    '<a href="https://example.com/detail/fake/abcdefghijklmnopabcdefghijklmnop">Untrusted host</a>'
+  ].join('');
+  const results = Array.from(discoveryContext.parseGoogleStoreSearchResults(html));
+  assert.deepEqual(results.map(result => result.id), [
+    'abcdefghijklmnopabcdefghijklmnop',
+    'ponmlkjihgfedcbaponmlkjihgfedcba',
+    'abcdefghijklmnoaabcdefghijklmnoa'
+  ]);
+  assert.equal(results[0].name, 'Reader & Tools');
+  assert.equal(results[1].name, 'Focus mode');
+  assert.equal(results[2].name, 'Night Reader');
+
+  const escapedId = 'ponmlkjihgfedcbaponmlkjihgfedcba';
+  const escapedPage = String.raw`<script>window.href="https:\u002F\u002Fchromewebstore.google.com\u002Fdetail\u002Fescaped\u002F${escapedId}";</script>`;
+  const escapedResults = Array.from(discoveryContext.parseGoogleStoreSearchResults(escapedPage));
+  assert.equal(escapedResults[0].id, escapedId, 'escaped slash sequences in embedded page data are decoded');
+});
+
+function mockResponse(body, { status = 200, contentLength = '' } = {}) {
+  const buffer = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: name => name.toLowerCase() === 'content-length' ? contentLength : null },
+    async text() { return buffer.toString('utf8'); },
+    async arrayBuffer() { return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength); }
+  };
+}
+
+function makeWispRuntime(fetchHandler, { relays = ['wss://wisp-one.example/', 'wss://wisp-two.example/wisp/'] } = {}) {
+  const state = { calls: [], clients: [], freed: [], loadedModules: [], initialized: 0, preferredRelay: '' };
+  class MockEpoxyClientOptions {
+    constructor() {
+      this.wisp_v2 = true;
+      this.udp_extension_required = true;
+    }
+  }
+  class MockEpoxyClient {
+    constructor(endpoint, options) {
+      this.endpoint = endpoint;
+      this.options = options;
+      state.clients.push(this);
+    }
+    async fetch(url, options) {
+      state.calls.push({ endpoint: this.endpoint, url, options });
+      return fetchHandler(this.endpoint, url, options);
+    }
+    free() { state.freed.push(this.endpoint); }
+  }
+  const module = {
+    EpoxyClient: MockEpoxyClient,
+    EpoxyClientOptions: MockEpoxyClientOptions,
+    async default() { state.initialized++; }
+  };
+  return {
+    state,
+    runtime: {
+      relays,
+      async loadModule(url) { state.loadedModules.push(url); return module; },
+      getLastRelay() { return state.preferredRelay; },
+      setLastRelay(url) { state.preferredRelay = url; }
+    }
+  };
+}
+
+function fetchWispResource(runtime) {
+  return (...args) => storeSearchContext.fetchExtensionStoreResource(...args, runtime);
+}
+
+test('tunnels extension requests over WISP and retries the next relay after a failure', async () => {
+  const calls = [];
+  const statuses = [];
+  const relays = ['wss://down.example/', 'wss://working.example/wisp/'];
+  const { runtime, state } = makeWispRuntime((endpoint, url, options) => {
+    calls.push({ endpoint, url, options });
+    if (endpoint === relays[0]) throw new TypeError('WISP stream disconnected');
+    return mockResponse('<html>usable result</html>');
+  }, { relays });
+  const result = await storeSearchContext.fetchExtensionStoreResource(
+    'https://store.example/search?q=extension', 'text', 1024 * 1024,
+    message => statuses.push(message), 'store search',
+    html => {
+      if (!html.includes('usable result')) throw new Error('The tunneled response was unusable.');
+      return 'parsed results';
+    },
+    runtime
+  );
+  assert.equal(result.validated, 'parsed results');
+  assert.equal(result.wispRelay, relays[1]);
+  assert.equal(calls.length, 2, 'the second WISP relay is tried after the first fails');
+  assert.equal(state.loadedModules[0], storeSearchContext.EXTENSION_WISP_MODULE_URL);
+  assert.equal(state.initialized, 1);
+  assert.ok(state.clients.every(client => client.options.wisp_v2 === false && client.options.udp_extension_required === false));
+  assert.equal(state.preferredRelay, relays[1], 'the last working relay is remembered');
+  assert.equal(state.freed.length, 2, 'each short-lived tunnel client is cleaned up');
+  assert.ok(statuses.some(message => message.includes('working.example')));
+  assert.equal(browserFetchCalls, 0, 'store traffic never uses the page’s native fetch or a CORS proxy');
+});
+
+test('falls back to indexed official Chrome Web Store results through WISP', async () => {
+  const addonId = 'abcdefghijklmnopabcdefghijklmnop';
+  const listing = `https://chromewebstore.google.com/detail/example/${addonId}`;
+  const { runtime, state } = makeWispRuntime((endpoint, url) => {
+    if (url.startsWith('https://chromewebstore.google.com/search/')) return mockResponse('<html>store shell without results</html>');
+    if (url.startsWith('https://html.duckduckgo.com/html/')) {
+      return mockResponse(`<a class="result__a" href="https://duckduckgo.com/l/?uddg=${encodeURIComponent(listing)}">Example extension</a>`);
+    }
+    throw new Error(`Unexpected WISP destination: ${url}`);
+  }, { relays: ['wss://search-relay.example/'] });
+  const result = await storeSearchContext.searchGoogleStore(
+    'example extension',
+    null,
+    fetchWispResource(runtime)
+  );
+  assert.equal(result.searchSource, 'public search index');
+  assert.equal(result.results[0].id, addonId);
+  assert.equal(result.results[0].name, 'Example extension');
+  assert.equal(result.wispRelay, 'wss://search-relay.example/');
+  assert.equal(state.calls.length, 2, 'store HTML and indexed fallback both use the WISP client');
+  assert.ok(state.calls.some(call => new URL(call.url).searchParams.get('q') === 'site:chromewebstore.google.com/detail example extension'));
+  assert.equal(browserFetchCalls, 0);
+});
+
+test('searches Firefox with supported AMO parameters through the WISP tunnel', async () => {
+  const slug = 'privacy-addon';
+  const apiResult = {
+    slug,
+    name: { 'en-US': 'Privacy Add-on' },
+    current_version: { version: '2.0', file: { url: 'https://addons.mozilla.org/firefox/downloads/file/42/privacy-addon.xpi' } }
+  };
+  const { runtime, state } = makeWispRuntime((endpoint, url) => {
+    if (url.startsWith('https://addons.mozilla.org/api/v5/addons/search/')) return mockResponse(JSON.stringify({ results: [apiResult] }));
+    throw new Error(`Unexpected WISP destination: ${url}`);
+  }, { relays: ['wss://amo-relay.example/'] });
+  const result = await storeSearchContext.searchFirefoxAddons('privacy add-on', null, fetchWispResource(runtime));
+  const request = new URL(state.calls[0].url);
+  assert.equal(request.searchParams.get('q'), 'privacy add-on');
+  assert.equal(request.searchParams.get('type'), 'extension');
+  assert.equal(request.searchParams.has('app'), false, 'search omits the removed AMO app filter');
+  assert.equal(result.results[0].name, 'Privacy Add-on');
+  assert.equal(result.wispRelay, 'wss://amo-relay.example/');
+  assert.equal(storeSearchContext.firefoxAddonSearchUrl('x').includes('app='), false);
+  assert.equal(browserFetchCalls, 0);
+});
+
+test('tunnels binary extension package responses through WISP with size validation', async () => {
+  const packageBytes = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x01, 0x02]);
+  const { runtime, state } = makeWispRuntime(() => mockResponse(packageBytes), { relays: ['wss://package-relay.example/'] });
+  const result = await storeSearchContext.fetchExtensionStoreResource(
+    'https://addons.mozilla.org/firefox/downloads/file/42/addon.xpi',
+    'arrayBuffer',
+    1024,
+    null,
+    'package download',
+    data => {
+      assert.equal(data.byteLength, packageBytes.length);
+      return 'parsed package';
+    },
+    runtime
+  );
+  assert.equal(result.validated, 'parsed package');
+  assert.equal(result.wispRelay, 'wss://package-relay.example/');
+  assert.equal(state.calls[0].url, 'https://addons.mozilla.org/firefox/downloads/file/42/addon.xpi');
+  assert.equal(browserFetchCalls, 0, 'binary package data is carried inside the WISP tunnel');
+});
+
+test('does not silently fall back to native requests if the WISP client fails to load', async () => {
+  const runtime = {
+    relays: ['wss://one.example/'],
+    async loadModule() { throw new TypeError('module blocked by page policy'); }
+  };
+  await assert.rejects(
+    () => storeSearchContext.fetchExtensionStoreResource('https://store.example/search', 'text', 1024, null, 'store search', null, runtime),
+    /needs the WISP tunnel client.*module blocked by page policy/
+  );
+  assert.equal(browserFetchCalls, 0);
+});
+
+test('rejects non-HTTPS or credentialed targets before loading WISP', async () => {
+  const runtime = {
+    relays: ['wss://one.example/'],
+    async loadModule() { throw new Error('must not load'); }
+  };
+  await assert.rejects(
+    () => storeSearchContext.fetchExtensionStoreResource('http://store.example/search', 'text', 1024, null, 'store search', null, runtime),
+    /Only credential-free HTTPS store requests/
+  );
+  await assert.rejects(
+    () => storeSearchContext.fetchExtensionStoreResource('https://user:pass@store.example/search', 'text', 1024, null, 'store search', null, runtime),
+    /Only credential-free HTTPS store requests/
+  );
+  assert.equal(browserFetchCalls, 0);
+});
+
+test('generated build includes the pinned WISP client and does not bundle CORS-relay routes', () => {
+  const minified = fs.readFileSync(path.join(__dirname, '..', 'ipad-devtools-min.js'), 'utf8');
+  assert.match(minified, /epoxy-tls@2\.1\.19-1/);
+  assert.match(minified, /wss:\/\/freewisp\.org\//);
+  assert.match(minified, /wss:\/\/anura\.pro\//);
+  assert.match(minified, /wss:\/\/wisp\.terbiumon\.top\/wisp\//);
+  assert.doesNotMatch(minified, /api\.allorigins\.win|api\.codetabs\.com|corsproxy\.io/);
 });
 
 test('keeps Extensions as a separate top-level page with registered navigation icons', () => {
