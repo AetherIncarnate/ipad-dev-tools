@@ -82,9 +82,10 @@ The runner applies declared-grant filtering. It also provides a narrow compatibi
 
 The dedicated top-level **Extensions** page is separate from the **User Scripts** manager. Search either the Google Chrome Web Store or Firefox Add-ons, quick-add a result, or paste a trusted store URL/ID/slug. The page also accepts local `.crx`, `.xpi`, and `.zip` packages and exported `.json` backups.
 
-- Google searches use the Chrome Web Store’s public search page. Quick-add downloads the CRX from Google’s update service; use a 32-character extension ID or a Chrome Web Store listing URL for direct add.
+- Google searches try the Chrome Web Store search page, parse its links and embedded results, then fall back to a public search-index query restricted to Chrome Web Store listing URLs. Quick-add downloads the CRX from Google’s update service; use a 32-character extension ID or a Chrome Web Store listing URL for direct add.
 - Firefox searches use Mozilla’s public Add-ons API. Quick-add downloads the current `.xpi` from a Mozilla-hosted URL; use an AMO add-on slug or `addons.mozilla.org/firefox/addon/...` URL for direct add.
-- If a direct browser request is blocked by CORS, the search or download may retry through the public AllOrigins CORS relay. The relay receives the public store/API URL; upload a local package instead if you do not want a third party to relay the request.
+- Store searches and remote package downloads use a WISP-over-WebSocket tunnel, modeled on [GUST's WISP transport](https://github.com/nautilus-os/GUST/tree/main/alts/gust-extension). A pinned `@mercuryworkshop/epoxy-tls@2.1.19-1` client is loaded on demand from jsDelivr, then tries public WISP relays (`freewisp.org`, `anura.pro`, and `wisp.terbiumon.top`). The relay sees the destination host and traffic metadata; HTTPS stays TLS-protected end-to-end to the store. Google search falls back to a DuckDuckGo index if Chrome Web Store HTML has no readable results; DuckDuckGo receives the query. These relay requests are not CORS-proxy fetches.
+- This tunnel only handles store search and package downloads. Installed extension content scripts still run in the page and follow the page's own CORS/network policy. Use a local package if you do not want to send store traffic through public WISP relays. Result cards link to the original official store listing.
 - The browser unpacks CRX2, CRX3, XPI, and ZIP archives, including stored and DEFLATE-compressed entries. Package paths, sizes, and ZIP CRC checksums are validated before saving; this is corruption checking, not verification of a publisher signature.
 - The page reads Manifest V2/V3 metadata, requested permissions, content-script JavaScript/CSS, URL match/exclude rules, and supported glob filters. It can enable/disable packages, run matching content scripts on the current page, inspect packaged file names, export JSON backups, and remove packages.
 - A small compatibility shim supports common `chrome.runtime`, `chrome.storage.local`, `chrome.storage.sync`, `chrome.i18n`, and `chrome.extension` calls. Browser-specific APIs and permissions are not fully emulated.
@@ -117,7 +118,7 @@ If Safari strips the `javascript:` prefix while editing the bookmark, restore th
 | [`build-min.yml`](.github/workflows/build-min.yml) | GitHub Actions workflow that rebuilds the generated minified implementation. |
 | [`tampermonkey-compatibility-evaluation.md`](tampermonkey-compatibility-evaluation.md) | Detailed compatibility evaluation and known limitations. |
 | [`userscript-compatibility-report.md`](userscript-compatibility-report.md) | Userscript API and regression notes. |
-| [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, URL matching, ID validation, and storage shims. |
+| [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, store-result parsing, WISP relay failover, URL matching, and storage shims. |
 | [`tests/loader.test.cjs`](tests/loader.test.cjs) | Guards the bookmarklet loader URL and verifies that the generated bundle contains Extensions navigation. |
 
 For normal iPad use, install the linked loader bookmarklet. The readable source and generated implementation are provided for review, maintenance, and automated publishing.
@@ -173,7 +174,7 @@ This project deliberately does not claim full Tampermonkey or Safari Web Extensi
 
 The bookmarklet executes with access to the current page. Only install userscripts and run code that you trust. A userscript or extension content script can modify the page and may be able to read data exposed to page JavaScript.
 
-The tool does not require a private remote backend. The loader fetches the generated implementation from the configured public CDN URL. Direct Chrome Web Store downloads use Google's public update service and may fall back to the public AllOrigins CORS relay; the relay sees the public extension download request. Extension records and namespaced extension values are stored in the current site's origin-scoped `localStorage`, which is not an extension security boundary. Use the Storage and Settings controls to clear saved data when required.
+The tool does not require a private remote backend. The loader fetches the generated implementation from the configured public CDN URL. Extension store searches and remote package downloads use a WISP-over-WebSocket tunnel; the pinned Epoxy TLS module is loaded on demand from jsDelivr. Public WISP relays can observe the destination host and traffic metadata, while HTTPS content remains TLS-protected to the store. A Chrome public-index fallback sends the search term to DuckDuckGo. The tunnel does not proxy installed extensions' runtime traffic. Extension records and namespaced extension values are stored in the current site's origin-scoped `localStorage`, which is not an extension security boundary. Use the Storage and Settings controls to clear saved data when required.
 
 Markdown
 
