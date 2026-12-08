@@ -105,7 +105,7 @@ Extension packages and namespaced `chrome.storage` data are saved in the current
 
 The loader downloads [`ipad-devtools-min.js`](ipad-devtools-min.js) from `https://cdn.jsdelivr.net/gh/AetherIncarnate/ipad-dev-tools@main/ipad-devtools-min.js`. A previously saved bookmark that points to the old `mikerotchburnes103/ipad-dev-tools` URL must be replaced once with the current loader; that old bookmark cannot redirect itself to this repository. Afterward, ordinary source updates do not require another bookmark edit because the generated implementation is rebuilt and published on `main`.
 
-The panel appears at the bottom of the page. Use the drag handle to resize it. The **Collapse** button leaves a small bottom bar, and **Close** removes the panel for the current page.
+The panel appears at the bottom of the page. Use the drag handle to resize it. The **Collapse** button leaves a small bottom bar, and **Close** removes the panel for the current page. On an iPad A16 (2360 × 1640 physical pixels, about 1180 × 820 CSS pixels in landscape), the inspector opens taller by default and its navigation wraps so **Extensions** stays visible without horizontal swiping. In portrait, tabs use a compact multi-column grid; extension search results and the installed list have separate touch-scroll areas.
 
 If Safari strips the `javascript:` prefix while editing the bookmark, restore the prefix before saving. The loader bookmarklet must remain one line.
 
