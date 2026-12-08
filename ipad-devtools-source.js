@@ -395,6 +395,7 @@ const editorStyle=document.createElement('style');editorStyle.textContent=`#code
 .cookie-field-row{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
 .cookie-field-label{font-size:11px;font-weight:600;color:${C.dim};text-transform:uppercase;letter-spacing:.04em}
 .extension-note{padding:10px 14px;color:${C.dim};font-size:10.5px;line-height:1.5;background:rgba(113,136,255,0.07);border-bottom:1px solid ${C.border}}
+.extension-file-input{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;opacity:.001}
 .extension-store-tabs{display:flex;gap:6px;padding:10px 12px 0;background:${C.panel}}
 .extension-store-tabs .mini.active{color:${C.accent};border-color:${C.accent};background:rgba(113,136,255,0.12)}
 .extension-marketplace{display:flex;flex-direction:column;gap:0;border-bottom:1px solid ${C.border}}
@@ -515,7 +516,7 @@ wrap.innerHTML=`<div id="dragbar"><div id="draghandle"></div></div><div id="topb
 </div>
 </div><div id="styles-pane"></div><div id="sources-pane"><div id="sources-tools" class="tool-row"><input id="sources-search" class="panel-search" type="search" placeholder="Search sources..." autocapitalize="off" autocorrect="off" spellcheck="false"><button class="mini" data-sources-action="refresh">${ICONS.refresh}<span>Refresh</span></button></div><div id="sources-list"></div></div><div id="performance-pane"><div id="performance-tools" class="tool-row"><button class="mini" data-performance-action="refresh">${ICONS.refresh}<span>Refresh</span></button></div><div id="performance-list"></div></div><div id="userscripts-pane"><div id="userscripts-tools" class="tool-row"><span class="tool-label">Tampermonkey user scripts</span><button class="mini" data-userscript-action="import">${ICONS.download}<span>Import .user.js</span></button><button class="mini" data-userscript-action="import-url">${ICONS.link}<span>Import URL</span></button><button class="mini" data-userscript-action="new">${ICONS.plus}<span>New script</span></button><button class="mini" data-userscript-action="export-all">${ICONS.download}<span>Export all</span></button><button class="mini" data-userscript-action="check-updates">${ICONS.refresh}<span>Check updates</span></button><input id="userscript-file" class="settings-file" type="file" accept=".user.js,.js,application/javascript,text/javascript,application/json"></div><div id="user-script-url-import" class="url-import-form" hidden><input id="user-script-url-input" class="editor-input" type="url" placeholder="https://example.com/script.user.js" autocapitalize="off" autocorrect="off" spellcheck="false"><button class="mini" data-userscript-url-action="import">Fetch and import</button><button class="mini" data-userscript-url-action="cancel">Cancel</button><span id="user-script-url-status" class="url-import-status" aria-live="polite"></span></div><div id="user-script-runtime" class="user-script-runtime"><div class="user-script-runtime-head"><span>Currently running</span><button class="mini" data-userscript-runtime-action="disable-all">Disable all</button></div><div id="user-script-runtime-list" class="user-script-runtime-list"></div><div class="user-script-runtime-note">Disable stops future runs and runner-managed hooks. Arbitrary page listeners, timers, and changes already created by a script may require a page reload.</div></div><div class="tool-row"><select id="user-script-select" class="user-script-select"><option value="">Choose a user script...</option></select><button class="mini" data-userscript-action="run" disabled>Run selected</button><button class="mini" data-userscript-action="toggle" disabled>Enable</button><button class="mini" data-userscript-action="delete" disabled>Delete</button><button class="mini" data-userscript-action="export-selected" disabled>Export selected</button><button class="mini" data-userscript-action="check-update" disabled>Check update</button><button class="mini" data-userscript-action="run-matching">Run matching enabled</button></div><div id="user-script-info" class="user-script-info">Import a Tampermonkey .user.js file or create a new user script.</div><div id="user-script-action-status" class="url-import-status" aria-live="polite"></div><div id="user-script-commands" class="user-script-commands"></div><div id="user-script-tabs-bar" class="user-script-tabs-bar"></div><div id="user-script-subtabs" class="user-script-subtabs"><button class="tab-sub" data-us-tab="all">${ICONS.folder}<span>All Scripts</span></button><button class="tab-sub active" data-us-tab="editor">${ICONS.elements}<span>Editor</span></button><button class="tab-sub" data-us-tab="settings">${ICONS.gear}<span>Settings</span></button><button class="tab-sub" data-us-tab="storage">${ICONS.storage}<span>Storage <span id="us-storage-badge" class="us-badge">0</span></span></button></div>
 <div id="us-view-all" class="us-subview" hidden><div class="tool-row" style="padding:8px 12px;background:#16191f;border-bottom:1px solid #262b34;gap:8px;"><span class="tool-label" id="us-all-summary">All installed userscripts</span><button class="mini" data-userscript-action="run-matching">${ICONS.play}<span>Run matching now</span></button><button class="mini" data-userscript-action="enable-all">Enable all</button><button class="mini" data-userscript-action="disable-all">Disable all</button><button class="mini" data-userscript-action="check-updates">Check updates</button><button class="mini" data-userscript-action="new">+ New script</button></div><div id="us-view-all-list" class="us-all-list"></div><div class="us-all-global-settings" style="padding:12px;border-top:1px solid #262b34;background:#101318;"><div style="font-weight:700;font-size:12px;margin-bottom:8px;color:#c9d1d9;">Manager settings (all scripts)</div><div class="editor-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;"><label style="margin:0;">Automatic update checks<select id="us-global-update-mode" class="editor-input" style="padding:4px 6px;"><option value="trusted-auto">Trusted automatic updates</option><option value="manual">Manual check only</option></select></label><label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="us-global-pagescripts" checked><span>Allow page script execution & CSP fallback</span></label><label style="margin:0;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" id="us-global-keyhelper"><span>Virtual keyboard game controls dock</span></label></div><div style="display:flex;gap:8px;margin-top:10px;"><button class="mini" data-userscript-action="export-all">Export all scripts (.json)</button><button class="mini" data-userscript-action="import">Import file</button><button class="mini" data-userscript-action="erase-all" style="color:#f85149;margin-left:auto;">Erase all scripts</button></div></div></div><div id="us-view-editor" class="us-subview"><textarea id="user-script-editor" class="editor-textarea user-script-editor" spellcheck="false" autocapitalize="off" autocorrect="off" disabled></textarea><div class="editor-actions"><button class="btn" data-userscript-action="save" disabled>Save script</button><button class="btn" data-userscript-action="rollback" disabled>Rollback update</button></div><div class="user-script-note">Import URL accepts a Tampermonkey metadata script or any CORS-readable raw text; raw text gets a generated current-site match and grant-none metadata. Metadata is parsed from the Tampermonkey block. Match and include rules are checked before running. Bookmarklets run after injection, so document-start timing and background execution are not available. @require and @resource files are fetched only when the browser permits them; cross-origin requests still require @connect and server CORS. Cookie APIs are limited to non-HttpOnly document.cookie values. Browser-level request interception before bookmarklet launch and other unsupported GM permissions are not emulated. Scripts are stored for this site and can be exported for backup or transfer.</div></div><div id="us-view-settings" class="us-subview" hidden><div class="us-settings-pane"><div class="us-settings-section"><div class="us-settings-section-title">Execution & Timing</div><div class="us-settings-grid"><label class="us-setting-row" style="flex-direction:row;align-items:center;gap:8px;"><input type="checkbox" id="us-setting-enabled"><span class="us-setting-label" style="color:${C.text};">Enabled</span></label><label class="us-setting-row"><span class="us-setting-label">Run-at override</span><select id="us-setting-runat" class="editor-input" style="padding:4px 6px;"><option value="">Default (from metadata)</option><option value="document-start">document-start</option><option value="document-body">document-body</option><option value="document-end">document-end</option><option value="document-idle">document-idle</option><option value="context-menu">context-menu</option></select></label><label class="us-setting-row"><span class="us-setting-label">Injection mode</span><select id="us-setting-unwrap" class="editor-input" style="padding:4px 6px;"><option value="">Default (from metadata)</option><option value="unwrap">Page context (Unwrap)</option><option value="sandbox">Isolated / Sandboxed</option></select></label></div></div><div class="us-settings-section"><div class="us-settings-section-title">Includes / Matches (User Rules)</div><div class="us-setting-help">Original script matches: <span id="us-meta-matches" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user includes / matches (one per line):</span><textarea id="us-setting-matches" class="editor-textarea us-settings-box" placeholder="*://*.battledudes.io/*" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Excludes (User Rules)</div><div class="us-setting-help">Original script excludes: <span id="us-meta-excludes" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user excludes (one per line):</span><textarea id="us-setting-excludes" class="editor-textarea us-settings-box" placeholder="https://example.com/logout*" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Connect Rules</div><div class="us-setting-help">Original script connects: <span id="us-meta-connects" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user connects (one per line):</span><textarea id="us-setting-connects" class="editor-textarea us-settings-box" placeholder="api.example.com" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Grants & Permissions</div><div class="us-setting-help">Original script grants: <span id="us-meta-grants" class="us-meta-preview"></span></div><label class="us-setting-field"><span class="us-setting-label">Custom user grants (one per line):</span><textarea id="us-setting-grants" class="editor-textarea us-settings-box" placeholder="GM_setValue&#10;GM_getValue&#10;unsafeWindow" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea></label></div><div class="us-settings-section"><div class="us-settings-section-title">Registered Menu Commands</div><div id="us-settings-commands-list" class="us-commands-container"></div></div><div class="editor-actions"><button class="btn" data-userscript-settings-action="save">Save Settings</button><button class="btn" data-userscript-settings-action="reset">Reset to Defaults</button></div></div></div><div id="us-view-storage" class="us-subview" hidden><div class="tool-row us-storage-toolbar"><input id="us-storage-search" class="panel-search" type="search" placeholder="Search storage keys/values..." autocapitalize="off" autocorrect="off" spellcheck="false"><button class="mini" data-userscript-storage-action="add">Add Value</button><button class="mini" data-userscript-storage-action="clear">Clear All</button><button class="mini" data-userscript-storage-action="export">Export JSON</button><button class="mini" data-userscript-storage-action="import">Import JSON</button><button class="mini" data-userscript-storage-action="refresh">Refresh</button><input id="us-storage-file" class="settings-file" type="file" accept=".json,application/json"></div><div id="us-storage-list" class="us-storage-list"></div></div></div><div id="extensions-pane">
-<div class="extension-note">Store searches and package downloads use a WISP-over-WebSocket tunnel, similar to GUST. The pinned Epoxy TLS client is loaded from jsDelivr on demand, then requests use public WISP relays; relays can see destination hosts and traffic metadata. HTTPS content remains TLS-protected to the store. If Chrome Web Store results are unreadable, the search can fall back to DuckDuckGo, which receives the query. This tunnel only handles store searches/downloads; installed content scripts still run under the page’s own network policy. Only declared content scripts are unpacked and injected into this page after install; background/service workers, popups, isolated worlds, browser permissions, and full extension UI are not emulated. Review permissions and source before adding. Removing an extension cannot undo code already run; reload to clear effects. ZIP checks validate file integrity, not a publisher signature.</div>
+<div class="extension-note">Store searches and package downloads try direct HTTPS first, then use a GUST-style WISP-over-WebSocket tunnel if page CORS blocks the request. The pinned Epoxy TLS client loads from jsDelivr only when needed; relay failover uses the tested WISP pool. Relays can see destination hosts and traffic metadata, while HTTPS stays TLS-protected to the store. Chrome search can fall back to DuckDuckGo, which receives the query. Upload accepts any filename and detects CRX, ZIP/XPI, or JSON contents; ZIP64 and encrypted ZIP entries are not supported. Installed content scripts still use the page’s own network policy. Background/service workers, popups, isolated worlds, browser permissions, and full extension UI are not emulated. Review permissions and source before adding. Removing an extension cannot undo code already run; reload to clear effects. ZIP checks validate file integrity, not a publisher signature.</div>
 <div class="extension-store-tabs" role="tablist" aria-label="Extension store">
 <button class="mini active" type="button" data-extension-store="google" aria-pressed="true">Google Chrome Web Store</button>
 <button class="mini" type="button" data-extension-store="firefox" aria-pressed="false">Firefox Add-ons</button>
@@ -529,7 +530,7 @@ wrap.innerHTML=`<div id="dragbar"><div id="draghandle"></div></div><div id="topb
 <input id="extension-install-input" class="panel-search" style="flex:1;min-width:170px" placeholder="Chrome Web Store URL or 32-character extension ID" autocapitalize="off" autocorrect="off" spellcheck="false">
 <button class="mini" id="extension-install-btn" type="button">${ICONS.plus}<span>Quick add</span></button>
 <button class="mini" id="extension-upload-btn" type="button">${ICONS.download}<span>Upload package</span></button>
-<input type="file" id="extension-file-input" accept=".crx,.xpi,.zip,.json" hidden>
+<input type="file" id="extension-file-input" class="extension-file-input" accept="*/*" aria-label="Choose an extension package">
 </div>
 <div id="extension-install-status" class="extension-search-status" style="display:none" aria-live="polite"></div>
 <div id="extension-search-status" class="extension-search-status" aria-live="polite"></div>
@@ -1118,6 +1119,10 @@ function extensionCrc32(bytes) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+// Raw DEFLATE fallback derived from fflate 0.8.4 (MIT); see THIRD_PARTY_NOTICES.md.
+const EXTENSION_FFLATE_MODULE=(()=>{var R=Object.defineProperty;var yr=Object.getOwnPropertyDescriptor;var wr=Object.getOwnPropertyNames;var mr=Object.prototype.hasOwnProperty;var xr=(r,t)=>{for(var n in t)R(r,n,{get:t[n],enumerable:!0})},zr=(r,t,n,a)=>{if(t&&typeof t=="object"||typeof t=="function")for(let e of wr(t))!mr.call(r,e)&&e!==n&&R(r,e,{get:()=>t[e],enumerable:!(a=yr(t,e))||a.enumerable});return r};var Ar=r=>zr(R({},"__esModule",{value:!0}),r);var qr={};xr(qr,{inflateSync:()=>ur});var h=Uint8Array,D=Uint16Array,Mr=Int32Array,er=new h([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0,0,0,0]),ir=new h([0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13,0,0]),Sr=new h([16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15]),ar=function(r,t){for(var n=new D(31),a=0;a<31;++a)n[a]=t+=1<<r[a-1];for(var e=new Mr(n[30]),a=1;a<30;++a)for(var c=n[a];c<n[a+1];++c)e[c]=c-n[a]<<5|a;return{b:n,r:e}},or=ar(er,2),fr=or.b,Dr=or.r;fr[28]=258,Dr[258]=28;var sr=ar(ir,0),Ur=sr.b,jr=sr.r,Y=new D(32768);for(o=0;o<32768;++o)g=(o&43690)>>1|(o&21845)<<1,g=(g&52428)>>2|(g&13107)<<2,g=(g&61680)>>4|(g&3855)<<4,Y[o]=((g&65280)>>8|(g&255)<<8)>>1;var g,o,I=(function(r,t,n){for(var a=r.length,e=0,c=new D(t);e<a;++e)r[e]&&++c[r[e]-1];var w=new D(t);for(e=1;e<t;++e)w[e]=w[e-1]+c[e-1]<<1;var v;if(n){v=new D(1<<t);var z=15-t;for(e=0;e<a;++e)if(r[e])for(var A=e<<4|r[e],p=t-r[e],i=w[r[e]-1]++<<p,f=i|(1<<p)-1;i<=f;++i)v[Y[i]>>z]=A}else for(v=new D(a),e=0;e<a;++e)r[e]&&(v[e]=Y[w[r[e]-1]++]>>15-r[e]);return v}),B=new h(288);for(o=0;o<144;++o)B[o]=8;var o;for(o=144;o<256;++o)B[o]=9;var o;for(o=256;o<280;++o)B[o]=7;var o;for(o=280;o<288;++o)B[o]=8;var o,hr=new h(32);for(o=0;o<32;++o)hr[o]=5;var o;var Cr=I(B,9,1);var Fr=I(hr,5,1),V=function(r){for(var t=r[0],n=1;n<r.length;++n)r[n]>t&&(t=r[n]);return t},l=function(r,t,n){var a=t/8|0;return(r[a]|r[a+1]<<8)>>(t&7)&n},W=function(r,t){var n=t/8|0;return(r[n]|r[n+1]<<8|r[n+2]<<16)>>(t&7)},Tr=function(r){return(r+7)/8|0},Ir=function(r,t,n){return(t==null||t<0)&&(t=0),(n==null||n>r.length)&&(n=r.length),new h(r.subarray(t,n))};var Br=["unexpected EOF","invalid block type","invalid length/literal","invalid distance","stream finished","no stream handler",,"no callback","invalid UTF-8 data","invalid extra field","date not in range 1980-2099","filename too long","stream finishing","invalid zip data","comment too long"],y=function(r,t,n){var a=new Error(t||Br[r]);if(a.code=r,Error.captureStackTrace&&Error.captureStackTrace(a,y),!n)throw a;return a},Or=function(r,t,n,a){var e=r.length,c=a?a.length:0,w=e*8,v=!n,z=t.i,A=v||z!=2,p=t.f||0,i=t.p||0,f=t.b||0,m=t.l,O=t.d,U=t.m,C=t.n;if(!e||p&&!m)return v?new h(0):n.subarray(0,t.b||0);v&&(n=new h(e*3));var E=function(rr){var tr=n.length;if(rr>tr){var nr=new h(Math.max(tr*2,rr));nr.set(n),n=nr}};do{if(!m){p=l(r,i,1);var G=l(r,i+1,3);if(i+=3,G)if(G==1)m=Cr,O=Fr,U=9,C=5;else if(G==2){var j=l(r,i,31)+257,J=l(r,i+10,15)+4,K=j+l(r,i+5,31)+1;i+=14;for(var F=new h(K),L=new h(19),s=0;s<J;++s)L[Sr[s]]=l(r,i+s*3,7);i+=J*3;for(var Q=V(L),lr=(1<<Q)-1,vr=I(L,Q,1),s=0;s<K;){var X=vr[l(r,i,lr)];i+=X&15;var u=X>>4;if(u<16)F[s++]=u;else{var M=0,Z=0;for(u==16?(Z=3+l(r,i,3),i+=2,M=F[s-1]):u==17?(Z=3+l(r,i,7),i+=3):u==18&&(Z=11+l(r,i,127),i+=7);Z--;)F[s++]=M}}var d=F.subarray(0,j),x=F.subarray(j);U=V(d),C=V(x),m=I(d,U,1),O=I(x,C,1)}else y(1);else{var u=Tr(i)+4,q=r[u-4]|r[u-3]<<8,$=u+q;if($>e){z&&y(0);break}A&&E(f+q),n.set(r.subarray(u,Math.min($,u+n.length-f)),f),t.b=f+=q,t.p=i=$*8,t.f=p;continue}if(i>w){z&&y(0);break}}A&&E(f+131072);for(var cr=(1<<U)-1,pr=(1<<C)-1,P=i;;P=i){var M=m[W(r,i)&cr],S=M>>4;if(i+=M&15,i>w){z&&y(0);break}if(M||y(2),S<256)n[f++]=S;else if(S==256){P=i,m=null;break}else{var k=S-254;if(S>264){var s=S-257,T=er[s];k=l(r,i,(1<<T)-1)+fr[s],i+=T}var H=O[W(r,i)&pr],N=H>>4;H||y(3),i+=H&15;var x=Ur[N];if(N>3){var T=ir[N];x+=W(r,i)&(1<<T)-1,i+=T}if(i>w){z&&y(0);break}A&&E(f+131072);var b=f+k;if(f<x){var _=c-x,gr=Math.min(x,b);for(_+f<0&&y(3);f<gr;++f)n[f]=a[_+f]}for(;f<b;++f)n[f]=n[f-x]}}t.l=m,t.p=P,t.b=f,t.f=p,m&&(p=1,t.m=U,t.d=O,t.n=C)}while(!p&&(A||f<n.length));return f!=n.length&&v?Ir(n,0,f):n.subarray(0,f)};var Zr=new h(0);function ur(r,t){return Or(r,{i:2},t&&t.out,t&&t.dictionary)}var Er=typeof TextDecoder<"u"&&new TextDecoder,Gr=0;try{Er.decode(Zr,{stream:!0}),Gr=1}catch{}return Ar(qr);})();
+const extensionInflateRaw = EXTENSION_FFLATE_MODULE.inflateSync;
+
 async function parseZipOrCrx(arrayBuffer) {
   let bytes;
   if (arrayBuffer instanceof ArrayBuffer) bytes = new Uint8Array(arrayBuffer);
@@ -1240,15 +1245,19 @@ async function parseZipOrCrx(arrayBuffer) {
     if (method === 0) {
       contentBytes = compressedData;
     } else if (method === 8) {
-      if (typeof DecompressionStream !== 'function' || typeof Blob !== 'function' || typeof Response !== 'function') {
-        throw new Error('This browser cannot unpack deflated ZIP entries. Try a current Safari version or upload an unpacked ZIP from a desktop tool.');
+      if (typeof DecompressionStream === 'function' && typeof Blob === 'function' && typeof Response === 'function') {
+        try {
+          const decompressor = new DecompressionStream('deflate-raw');
+          const stream = new Blob([compressedData]).stream().pipeThrough(decompressor);
+          contentBytes = new Uint8Array(await new Response(stream).arrayBuffer());
+        } catch (error) {}
       }
-      try {
-        const decompressor = new DecompressionStream('deflate-raw');
-        const stream = new Blob([compressedData]).stream().pipeThrough(decompressor);
-        contentBytes = new Uint8Array(await new Response(stream).arrayBuffer());
-      } catch (error) {
-        throw new Error(`Could not decompress ${fileName}: ${error && error.message || error}`);
+      if (!contentBytes) {
+        try {
+          contentBytes = new Uint8Array(extensionInflateRaw(compressedData, { out: new Uint8Array(uncompressedSize) }));
+        } catch (error) {
+          throw new Error(`Could not decompress ${fileName} with this browser's ZIP support: ${error && error.message || error}`);
+        }
       }
     } else {
       throw new Error(`ZIP compression method ${method} is not supported (${fileName}).`);
@@ -1262,6 +1271,50 @@ async function parseZipOrCrx(arrayBuffer) {
     files[fileName] = decoder.decode(contentBytes);
   }
   return files;
+}
+
+async function readExtensionUploadFile(file) {
+  if (!file) throw new Error('Choose a file to upload.');
+  const fileName = String(file.name || '');
+  const fileSize = Number(file.size);
+  if (Number.isFinite(fileSize) && fileSize > MAX_EXTENSION_ARCHIVE_BYTES) {
+    throw new Error(`Extension packages must not exceed ${Math.round(MAX_EXTENSION_ARCHIVE_BYTES / 1024 / 1024)} MiB.`);
+  }
+  let source;
+  if (typeof file.arrayBuffer === 'function') {
+    source = await file.arrayBuffer();
+  } else if (typeof FileReader === 'function') {
+    source = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error || new Error('The selected file could not be read.'));
+      reader.onabort = () => reject(new Error('Reading the selected file was cancelled.'));
+      reader.readAsArrayBuffer(file);
+    });
+  } else {
+    throw new Error('This browser cannot read the selected file. Try a current Safari version.');
+  }
+
+  let bytes;
+  if (source instanceof ArrayBuffer) bytes = new Uint8Array(source);
+  else if (ArrayBuffer.isView(source)) bytes = new Uint8Array(source.buffer, source.byteOffset, source.byteLength);
+  else throw new Error('The selected file did not provide readable binary data.');
+  if (!bytes.length || bytes.byteLength > MAX_EXTENSION_ARCHIVE_BYTES) {
+    throw new Error(`Extension packages must be between 1 byte and ${Math.round(MAX_EXTENSION_ARCHIVE_BYTES / 1024 / 1024)} MiB.`);
+  }
+
+  const isCrx = bytes.length >= 4 && bytes[0] === 0x43 && bytes[1] === 0x72 && bytes[2] === 0x32 && bytes[3] === 0x34;
+  const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  if (!isCrx && !isZip) {
+    const text = new TextDecoder().decode(bytes).replace(/^\uFEFF/, '');
+    const trimmed = text.trim();
+    if (/\.json$/i.test(fileName) || trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try { return { kind: 'json', data: JSON.parse(text), fileName }; }
+      catch (error) { throw new Error(`The selected JSON file could not be parsed: ${error && error.message || error}`); }
+    }
+  }
+
+  return { kind: 'archive', files: await parseZipOrCrx(bytes), fileName };
 }
 
 function extractExtensionId(input) {
@@ -1633,14 +1686,21 @@ function setExtensionInstallStatus(message, color = '#38bdf8') {
 // EXTENSION_WISP_TEST_START
 const EXTENSION_WISP_MODULE_URL = 'https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js';
 const EXTENSION_WISP_RELAYS = [
-  'wss://freewisp.org/',
+  'wss://definitelyscience.com/wisp/',
+  'wss://mages.io/wisp/',
+  'wss://lichology.com/wisp/',
+  'wss://motor-cycle-part.org/wisp/',
+  'wss://wisp.terbiumon.top/wisp/',
   'wss://anura.pro/',
-  'wss://wisp.terbiumon.top/wisp/'
+  'wss://nebulaproxy.io/wisp/',
+  'wss://invisiproxy.com/wisp/',
+  'wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com/wisp/'
 ];
 const EXTENSION_WISP_STORAGE_KEY = 'ipad-devtools-extension-wisp-relay';
 const EXTENSION_WISP_INIT_TIMEOUT_MS = 35000;
-const EXTENSION_FETCH_TIMEOUT_MS = 24000;
-const EXTENSION_FETCH_ATTEMPT_TIMEOUT_MS = 8000;
+const EXTENSION_FETCH_TIMEOUT_MS = 30000;
+const EXTENSION_FETCH_WISP_FIRST_TIMEOUT_MS = 6000;
+const EXTENSION_FETCH_WISP_RETRY_TIMEOUT_MS = 3000;
 let extensionWispModulePromise = null;
 
 function extensionPromiseWithTimeout(promise, timeoutMs, message) {
@@ -1721,6 +1781,62 @@ function extensionWispRelayLabel(relay) {
   catch (error) { return String(relay || 'WISP relay'); }
 }
 
+async function fetchExtensionResourceAttempt(url, responseType, maxBytes, sourceLabel, transport, timeout, validate) {
+  const attemptStartedAt = Date.now();
+  let controller = null;
+  let timeoutId = 0;
+  try {
+    const options = { credentials: 'omit', cache: 'no-store', redirect: 'follow' };
+    if (typeof AbortController === 'function') {
+      controller = new AbortController();
+      options.signal = controller.signal;
+      timeoutId = setTimeout(() => controller.abort(), timeout);
+    }
+    const response = await extensionPromiseWithTimeout(
+      transport(url, options),
+      timeout,
+      `${sourceLabel} timed out after ${Math.ceil(timeout / 1000)} seconds.`
+    );
+    if (!response || !response.ok) throw new Error(`${sourceLabel} returned HTTP ${response && response.status || 'no response'}.`);
+    if (response.url) {
+      const finalUrl = new URL(response.url);
+      if (finalUrl.protocol !== 'https:' || finalUrl.username || finalUrl.password) {
+        throw new Error('The store redirected to a non-HTTPS or credentialed URL.');
+      }
+    }
+    let contentLength = 0;
+    try { contentLength = Number(response.headers && response.headers.get('content-length')) || 0; } catch (error) {}
+    if (contentLength > maxBytes) {
+      const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
+      error.code = 'EXTENSION_SIZE_LIMIT';
+      throw error;
+    }
+    const bodyPromise = responseType === 'text' ? response.text() : response.arrayBuffer();
+    const bodyTimeout = Math.max(1, timeout - (Date.now() - attemptStartedAt));
+    const data = await extensionPromiseWithTimeout(
+      bodyPromise,
+      bodyTimeout,
+      `${sourceLabel} timed out while reading the response.`
+    );
+    if (timeoutId) { clearTimeout(timeoutId); timeoutId = 0; }
+    const size = responseType === 'text' ? new Blob([data]).size : data.byteLength;
+    if (size > maxBytes) {
+      const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
+      error.code = 'EXTENSION_SIZE_LIMIT';
+      throw error;
+    }
+    let validated;
+    try { validated = validate ? await validate(data) : undefined; }
+    catch (error) {
+      if (error && !error.code) error.code = 'EXTENSION_INVALID_CONTENT';
+      throw error;
+    }
+    return { data, validated };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
+}
+
 async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatus, sourceLabel, validate, runtime = {}) {
   let targetUrl;
   try { targetUrl = new URL(url); }
@@ -1728,6 +1844,7 @@ async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatu
   if (targetUrl.protocol !== 'https:' || targetUrl.username || targetUrl.password) {
     throw new Error('Only credential-free HTTPS store requests can use the WISP tunnel.');
   }
+
   let api;
   try {
     setStatus?.('Loading the pinned WISP-over-WebSocket transport…', '#dfb85c');
@@ -1740,75 +1857,45 @@ async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatu
   if (!relays.length) throw new Error('No secure WISP relay endpoints are configured.');
   const startedAt = Date.now();
   const errors = [];
+  let invalidContentErrors = 0;
 
-  for (const relay of relays) {
+  for (let index = 0; index < relays.length; index++) {
+    const relay = relays[index];
     const remaining = EXTENSION_FETCH_TIMEOUT_MS - (Date.now() - startedAt);
     if (remaining <= 0) {
       errors.push('the WISP retry window expired');
       break;
     }
-    const timeout = Math.max(1, Math.min(EXTENSION_FETCH_ATTEMPT_TIMEOUT_MS, remaining));
-    const attemptStartedAt = Date.now();
-    let controller = null;
-    let timeoutId = 0;
+    const configuredTimeout = index === 0 ? EXTENSION_FETCH_WISP_FIRST_TIMEOUT_MS : EXTENSION_FETCH_WISP_RETRY_TIMEOUT_MS;
+    const timeout = Math.max(1, Math.min(configuredTimeout, remaining));
     let client = null;
     try {
-      setStatus?.(`Fetching ${sourceLabel} through WISP relay ${extensionWispRelayLabel(relay)}…`, '#dfb85c');
+      const relayLabel = `WISP relay ${extensionWispRelayLabel(relay)}`;
+      setStatus?.(`Fetching ${sourceLabel} through ${relayLabel}…`, '#dfb85c');
       client = createExtensionWispClient(api, relay, runtime);
-      const options = { credentials: 'omit', cache: 'no-store', redirect: 'follow' };
-      if (typeof AbortController === 'function') {
-        controller = new AbortController();
-        options.signal = controller.signal;
-        timeoutId = setTimeout(() => controller.abort(), timeout);
-      }
-      const response = await extensionPromiseWithTimeout(
-        client.fetch(url, options),
+      const response = await fetchExtensionResourceAttempt(
+        targetUrl.href,
+        responseType,
+        maxBytes,
+        relayLabel,
+        (target, options) => client.fetch(target, options),
         timeout,
-        `${extensionWispRelayLabel(relay)} timed out after ${Math.ceil(timeout / 1000)} seconds.`
+        validate
       );
-      if (!response || !response.ok) throw new Error(`${extensionWispRelayLabel(relay)} returned HTTP ${response && response.status || 'no response'}.`);
-      if (response.url) {
-        const finalUrl = new URL(response.url);
-        if (finalUrl.protocol !== 'https:' || finalUrl.username || finalUrl.password) {
-          throw new Error('The store redirected to a non-HTTPS or credentialed URL.');
-        }
-      }
-      let contentLength = 0;
-      try { contentLength = Number(response.headers && response.headers.get('content-length')) || 0; } catch (error) {}
-      if (contentLength > maxBytes) {
-        const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
-        error.code = 'EXTENSION_SIZE_LIMIT';
-        throw error;
-      }
-      const bodyPromise = responseType === 'text' ? response.text() : response.arrayBuffer();
-      const bodyTimeout = Math.max(1, timeout - (Date.now() - attemptStartedAt));
-      const data = await extensionPromiseWithTimeout(
-        bodyPromise,
-        bodyTimeout,
-        `${extensionWispRelayLabel(relay)} timed out while reading the response.`
-      );
-      if (timeoutId) { clearTimeout(timeoutId); timeoutId = 0; }
-      const size = responseType === 'text' ? new Blob([data]).size : data.byteLength;
-      if (size > maxBytes) {
-        const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
-        error.code = 'EXTENSION_SIZE_LIMIT';
-        throw error;
-      }
-      const validated = validate ? await validate(data) : undefined;
       rememberExtensionWispRelay(relay, runtime);
-      return { data, validated, wispRelay: relay };
+      return { ...response, wispRelay: relay, transport: 'WISP' };
     } catch (error) {
       if (error && error.code === 'EXTENSION_SIZE_LIMIT') throw error;
       const detail = error && error.name === 'AbortError'
         ? `timed out after ${Math.ceil(timeout / 1000)} seconds`
         : String(error && (error.message || error) || 'unknown tunnel error');
       errors.push(`${extensionWispRelayLabel(relay)}: ${detail}`);
+      if (error && error.code === 'EXTENSION_INVALID_CONTENT' && ++invalidContentErrors >= 2) break;
     } finally {
-      if (timeoutId) clearTimeout(timeoutId);
       try { client?.free?.(); } catch (error) {}
     }
   }
-  throw new Error(`${sourceLabel} could not be fetched through the WISP tunnel. ${errors.join(' · ')}. Check the network or try again later.`);
+  throw new Error(`${sourceLabel} could not be fetched through WISP. ${errors.join(' · ')}. Check the network or try again later, or upload a local package.`);
 }
 // EXTENSION_WISP_TEST_END
 // EXTENSION_STORE_SEARCH_TEST_START
@@ -2253,7 +2340,7 @@ function renderExtensionsView() {
   if (!extensions.length) {
     list.innerHTML = `<div class="empty-msg" style="padding:32px 16px;text-align:center;color:${C.dim}">
       No extensions installed yet.<br><br>
-      Search Google Chrome Web Store or Firefox Add-ons above, quick-add a trusted store URL/ID/slug, or upload a <strong>.crx</strong>, <strong>.xpi</strong>, <strong>.zip</strong>, or exported <strong>.json</strong> package.
+      Search Google Chrome Web Store or Firefox Add-ons above, quick-add a trusted store URL/ID/slug, or upload a CRX, XPI/ZIP archive, manifest JSON, or exported JSON backup (recognized by file contents).
     </div>`;
     return;
   }
@@ -2587,12 +2674,16 @@ shadow.addEventListener('click', e => {
 });
 
 // Extension Manager Listeners
+// EXTENSION_QUICK_ADD_TEST_START
 function quickAddSelectedExtension() {
   const input = $('#extension-install-input');
-  const value = input && input.value || '';
+  const value = String(input && input.value || '').trim();
+  if (extractExtensionId(value)) return installExtensionFromWebStore(value);
+  if (/^(?:https:\/\/)?addons\.mozilla\.org\//i.test(value)) return installFirefoxAddonFromInput(value);
   if (extensionStore === 'firefox') return installFirefoxAddonFromInput(value);
   return installExtensionFromWebStore(value);
 }
+// EXTENSION_QUICK_ADD_TEST_END
 $('#extensions-pane')?.addEventListener('click', event => {
   const storeButton = event.target.closest('[data-extension-store]');
   if (storeButton) {
@@ -2616,29 +2707,29 @@ $('#extension-install-input')?.addEventListener('keydown', event => {
 });
 $('#extension-upload-btn')?.addEventListener('click', () => $('#extension-file-input')?.click());
 setExtensionStore(extensionStore);
+// EXTENSION_UPLOAD_HANDLER_TEST_START
 $('#extension-file-input')?.addEventListener('change', async event => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   event.target.value = '';
   try {
-    if (file.size > MAX_EXTENSION_ARCHIVE_BYTES) throw new Error(`Extension packages must not exceed ${Math.round(MAX_EXTENSION_ARCHIVE_BYTES / 1024 / 1024)} MiB.`);
+    const upload = await readExtensionUploadFile(file);
     let record;
-    if (/\.json$/i.test(file.name)) {
-      const data = JSON.parse(await file.text());
-      let bundle = extensionBundleFiles(data);
+    if (upload.kind === 'json') {
+      let bundle = extensionBundleFiles(upload.data);
       if (!bundle) {
+        const data = upload.data;
         const manifest = data && data.manifest_version ? data : data && data.manifest && data.manifest.manifest_version ? data.manifest : null;
-        if (!manifest) throw new Error('JSON must be an exported extension package or a manifest.json object.');
+        if (!manifest) throw new Error('JSON must be an exported extension backup or a manifest.json object.');
         bundle = { files: { 'manifest.json': JSON.stringify(manifest) }, manifestOnly: true, id: '', enabled: true };
       }
       record = await registerParsedExtension(bundle.files, bundle.id, {
         source: bundle.manifestOnly ? 'Manifest JSON' : 'JSON backup',
         enabled: bundle.enabled
       });
-      if (bundle.manifestOnly) alert(`Imported the manifest for "${record.name}". Manifest-only JSON does not include content-script files, so this package will not run until you upload the complete .crx or .zip.`);
+      if (bundle.manifestOnly) alert(`Imported the manifest for "${record.name}". Manifest-only JSON does not include content-script files, so this package will not run until you upload the complete archive.`);
     } else {
-      const packageFiles = await parseZipOrCrx(await file.arrayBuffer());
-      record = await registerParsedExtension(packageFiles, '', { source: 'Local package' });
+      record = await registerParsedExtension(upload.files, '', { source: 'Local package' });
     }
     if (!record || !record.name) throw new Error('The extension package could not be installed.');
     alert(`Extension "${record.name}" v${record.version} installed.`);
@@ -2646,6 +2737,7 @@ $('#extension-file-input')?.addEventListener('change', async event => {
     alert('Failed to install extension: ' + (error && error.message || error));
   }
 });
+// EXTENSION_UPLOAD_HANDLER_TEST_END
 $('#extensions-list')?.addEventListener('change', event => {
   const toggle = event.target.closest('[data-ext-toggle]');
   if (!toggle) return;
