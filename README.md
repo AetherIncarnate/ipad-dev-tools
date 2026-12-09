@@ -12,33 +12,41 @@ It provides a practical subset of browser DevTools without requiring an App Stor
 
 ### Console
 
-- Run JavaScript against the current page.
-- Plain Enter-to-run remains the intentional console shortcut.
-- Syntax highlighting, autocomplete, command history, previous-state restoration, and a compact rerun control.
+- Run JavaScript in the main page or an accessible same-origin frame using the context selector.
+- Plain Enter runs the current command; Shift+Enter inserts a newline for multiline input.
+- Syntax highlighting, autocomplete, command history, previous-state restoration, Promise results, and a compact rerun control.
+- Results use guarded, bounded object formatting; errors include available stacks and execution timing.
 - Save, load, rename, duplicate, import, export, and delete reusable snippets.
 - Copy individual log entries or the complete console log.
 
+### Frames
+
+- List the main page and detected `iframe`/`frame` elements, including nested frames in accessible documents.
+- Show frame URL, title, dimensions, loading/access state, and parent; dynamically added, removed, and navigated frames refresh automatically.
+- Copy or open an HTTP(S) frame URL, use an accessible frame as the Console context, or inspect its document.
+- Cross-origin and sandbox-restricted documents are explicitly marked inaccessible. A bookmarklet cannot bypass the browser same-origin policy; only URL/title attributes and dimensions that the parent page exposes can be shown for those frames.
+
 ### Elements and styles
 
-- Inspect the page DOM in a compact tree.
-- Search through page elements and text.
-- Pick an element directly from the page.
+- Inspect the selected accessible document's DOM in a compact tree, with a selector to return to the main page.
+- Search through document elements and text.
+- Pick an element directly from the main page or an accessible frame.
 - Edit an element as HTML, delete it, and undo or redo changes.
-- Replace text throughout the page and optionally watch for newly added matching content.
-- Inspect and edit inline styles.
-- Highlight the selected element while scrolling.
-- Run a basic accessibility report.
+- Replace text in the selected document and optionally watch for newly added matching content.
+- Inspect and edit inline styles and inspect computed styles in the selected document.
+- Highlight the selected element in the top-level viewport, including same-origin nested frames.
+- Run a basic accessibility report for the selected document.
 
 ### Network
 
-- Capture page-side `fetch` and `XMLHttpRequest` activity.
+- Capture top-level page-side `fetch` and `XMLHttpRequest` activity.
+- Import iframe navigation and resource timing where the Performance API exposes it; attribute a parent-observed iframe load to a matching frame when its URL identifies that frame unambiguously.
+- Filter records by main page or frame, and distinguish parent-captured and accessible child-frame timing records.
 - Filter requests by status and search by URL or request data.
-- Inspect request details.
-- Copy requests as Fetch code or cURL commands.
-- Replay requests where the page permits it.
+- Inspect request details; copy/replay is offered only where request data was actually captured.
 - Add persistent per-site URL rules to block or redirect future page-side requests.
 
-Network rules are not Safari Content Blocker rules. They do not provide browser-level interception for every request, navigation, media load, service worker, or extension-managed network operation.
+Performance Resource Timing does not expose HTTP status, request method, response headers, or response body. Such records are labelled as timing-only with unknown status rather than being assigned synthetic `200 OK` results. Cross-origin timing detail remains subject to browser timing-allow rules. Network rules are not Safari Content Blocker rules and do not provide browser-level interception for every request, navigation, media load, service worker, or extension-managed network operation.
 
 ### Storage and page state
 
@@ -120,7 +128,8 @@ If Safari strips the `javascript:` prefix while editing the bookmark, restore th
 | [`tampermonkey-compatibility-evaluation.md`](tampermonkey-compatibility-evaluation.md) | Detailed compatibility evaluation and known limitations. |
 | [`userscript-compatibility-report.md`](userscript-compatibility-report.md) | Userscript API and regression notes. |
 | [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, store-result parsing, WISP relay failover, URL matching, and storage shims. |
-| [`tests/loader.test.cjs`](tests/loader.test.cjs) | Guards the bookmarklet loader URL and verifies that the generated bundle contains Extensions navigation. |
+| [`tests/frames-network.test.cjs`](tests/frames-network.test.cjs) | Simulates multiple same-origin, nested, cross-origin, added, and removed frames; checks timing-only network data and safe console formatting. |
+| [`tests/loader.test.cjs`](tests/loader.test.cjs) | Guards the bookmarklet loader URL and verifies that the generated bundle contains the navigation. |
 
 For normal iPad use, install the linked loader bookmarklet. The readable source and generated implementation are provided for review, maintenance, and automated publishing.
 
