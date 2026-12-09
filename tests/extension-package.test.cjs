@@ -847,7 +847,7 @@ test('keeps Extensions as a separate top-level page with registered navigation i
 test('keeps Extensions visible and splits the iPad panel into usable, touch-scrollable regions', () => {
   assert.match(source, /<div id="topbar"><div id="tab-strip">/);
   assert.match(source, /@media\(max-width:1366px\)/);
-  assert.match(source, /grid-template-columns:repeat\(9,minmax\(0,1fr\)\)/);
+  assert.match(source, /grid-template-columns:repeat\(10,minmax\(0,1fr\)\)/);
   assert.match(source, /@media\(max-width:900px\).*?grid-template-columns:repeat\(5,minmax\(0,1fr\)\)/s);
   assert.match(source, /@media\(max-width:520px\).*?grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/s);
   assert.match(source, /Math\.floor\(innerHeight\*\(isTabletViewport \? 0\.72 : 0\.55\)\)/);

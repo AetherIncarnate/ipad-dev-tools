@@ -12,5 +12,5 @@ test('bookmarklet loader fetches this repository’s current main build', () => 
   assert.ok(loader.startsWith('javascript:'), 'loader remains a bookmarklet');
   assert.ok(loader.includes(`s.src='${canonicalBuildUrl}'`), 'loader points at this repository on main');
   assert.doesNotMatch(loader, /mikerotchburnes103/i, 'loader does not fetch the stale fork');
-  assert.ok(minified.includes('data-tab') && minified.includes('Extensions'), 'the generated build includes the Extensions navigation');
+  assert.ok(minified.includes('data-tab') && minified.includes('Extensions') && minified.includes('Frames'), 'the generated build includes Frames and Extensions navigation');
 });
