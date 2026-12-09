@@ -31,6 +31,7 @@ It provides a practical subset of browser DevTools without requiring an App Stor
 - Inspect the selected accessible document's DOM in a compact tree, with a selector to return to the main page.
 - Search through document elements and text.
 - Pick an element directly from the main page or an accessible frame.
+- Use **Pick iframe** to select a visible iframe boundary—including a cross-origin or sandbox-restricted frame—without inspecting its child document.
 - Edit an element as HTML, delete it, and undo or redo changes.
 - Replace text in the selected document and optionally watch for newly added matching content.
 - Inspect and edit inline styles and inspect computed styles in the selected document.
@@ -128,7 +129,7 @@ If Safari strips the `javascript:` prefix while editing the bookmark, restore th
 | [`tampermonkey-compatibility-evaluation.md`](tampermonkey-compatibility-evaluation.md) | Detailed compatibility evaluation and known limitations. |
 | [`userscript-compatibility-report.md`](userscript-compatibility-report.md) | Userscript API and regression notes. |
 | [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, store-result parsing, WISP relay failover, URL matching, and storage shims. |
-| [`tests/frames-network.test.cjs`](tests/frames-network.test.cjs) | Simulates multiple same-origin, nested, cross-origin, added, and removed frames; checks timing-only network data and safe console formatting. |
+| [`tests/frames-network.test.cjs`](tests/frames-network.test.cjs) | Simulates accessible, cross-origin, and sandboxed frames; checks picker selection/clearing, timing-only network data, and safe console formatting. |
 | [`tests/loader.test.cjs`](tests/loader.test.cjs) | Guards the bookmarklet loader URL and verifies that the generated bundle contains the navigation. |
 
 For normal iPad use, install the linked loader bookmarklet. The readable source and generated implementation are provided for review, maintenance, and automated publishing.

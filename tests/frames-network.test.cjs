@@ -6,12 +6,12 @@ const vm = require('node:vm');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'ipad-devtools-source.js'), 'utf8');
 
-function extractContext(startMarker, endMarker, exports) {
+function extractContext(startMarker, endMarker, exports, globals = {}) {
   const start = source.indexOf(startMarker);
   const end = source.indexOf(endMarker, start);
   assert.notEqual(start, -1, `${startMarker} exists`);
   assert.notEqual(end, -1, `${endMarker} exists`);
-  const context = vm.createContext({ URL });
+  const context = vm.createContext({ URL, ...globals });
   vm.runInContext(
     `${source.slice(start, end)}\n${exports.map(name => `this.${name} = ${name};`).join('\n')}`,
     context
@@ -164,6 +164,25 @@ test('frame discovery lists multiple accessible and cross-origin frames without 
   assert.equal(contexts[5].url, 'https://foreign.test/embedded');
   assert.equal(contexts[5].title, 'External widget');
   assert.equal(tree.crossOriginReadCount(), 2, 'only a guarded document access is attempted per cross-origin frame');
+});
+
+test('sandboxed iframe documents remain inaccessible when the browser blocks their origin', () => {
+  let documentReads = 0;
+  const sandboxedWindow = {};
+  Object.defineProperty(sandboxedWindow, 'document', {
+    get() {
+      documentReads++;
+      throw new Error('Sandbox blocks child-document access');
+    }
+  });
+
+  const access = frameHelpers.frameDocumentAccess(sandboxedWindow);
+
+  assert.equal(access.accessible, false);
+  assert.equal(access.document, null);
+  assert.equal(access.state, 'Inaccessible');
+  assert.match(access.reason, /same-origin policy or frame sandbox/i);
+  assert.equal(documentReads, 1);
 });
 
 test('relative iframe URLs are resolved from the parent without reading an inaccessible child document', () => {
@@ -403,6 +422,7 @@ test('Frames tab and frame-scoped controls are wired into the existing UI', () =
   assert.match(source, /id="frames-pane"/);
   assert.match(source, /id="console-context-select"/);
   assert.match(source, /id="inspector-context-select"/);
+  assert.match(source, /data-element-action="pick-frame"/);
   assert.match(source, /id="network-frame-filter"/);
   assert.match(source, /same-origin policy/);
   assert.match(source, /function getConsoleContext\(\)/);
@@ -411,6 +431,16 @@ test('Frames tab and frame-scoped controls are wired into the existing UI', () =
   assert.match(source, /const ownerDocument=container\.ownerDocument\|\|container,ownerWindow=ownerDocument\.defaultView\|\|window/);
   assert.match(source, /const matchesFrame=frameFilter==='all'\|\|\(r\.frameId\|\|'main'\)===frameFilter/);
   assert.match(source, /function syncFrameConsoleHooks\(/);
+  assert.match(source, /function syncFramePickerOverlays\(/);
+  assert.match(source, /observer=new Observer\(records=>\{if\(!onlyFramePickerMutationRecords\(records\)\)scheduleFrameRefresh\(\)\}/);
+  assert.match(source, /function selectFrameElement\(/);
+  assert.match(source, /context\.element\.ownerDocument!==parent\.document\|\|!context\.element\.isConnected/);
+  assert.match(source, /switchTab\('elements'\);const entry=\[\.\.\.nodeMap\.entries\(\)\]/);
+  assert.match(source, /function clearElementSelection\(\)\{if\(pickerActive\)stopElementPicker\(\);selectElement\(null,null\)\}/);
+  assert.match(source, /a==='clear-highlight'\)clearElementSelection\(\)/);
+  assert.match(source, /a==='pick-frame'\)\{if\(pickerActive&&pickerMode==='frame'\)stopElementPicker\(\);else startElementPicker\('frame'\)\}/);
+  assert.match(source, /frameContexts\.filter\(context=>context\.element\)/);
+  assert.match(source, /window\.addEventListener\('scroll',\(\)=>\{highlightElement\(selectedEl\);scheduleFramePickerOverlayRefresh\(\)\},true\)/);
   assert.match(source, /function syncFrameWindowListeners\(\)\{const desired=new Map/);
   assert.match(source, /frameWindowListeners\.set\(frameWindow,\{handler,document:context\.document\}\)/);
   assert.match(source, /function syncFrameErrorListeners\(/);
@@ -419,4 +449,148 @@ test('Frames tab and frame-scoped controls are wired into the existing UI', () =
   assert.match(source, /item\.document===context\.document/);
   assert.match(source, /listeners\.document===context\.document/);
   assert.match(source, /removeEventListener\('hashchange',handler\)/);
+});
+
+test('Frame-picker overlay mutations do not recursively schedule frame-tree refreshes', () => {
+  const overlayDescendant = {};
+  const overlay = { contains: node => node === overlayDescendant };
+  const context = extractContext(
+    'function onlyFramePickerMutationRecords(records){',
+    'function syncPickerDocuments(){',
+    ['onlyFramePickerMutationRecords'],
+    { framePickerLayer: overlay }
+  );
+
+  assert.equal(context.onlyFramePickerMutationRecords([{ target: overlay }, { target: overlayDescendant }]), true);
+  assert.equal(context.onlyFramePickerMutationRecords([{ target: {} }]), false);
+  context.framePickerLayer = null;
+  assert.equal(context.onlyFramePickerMutationRecords([{ target: overlay }]), false);
+});
+
+test('Clear selection removes the selected tree row, highlight, and active picker state', () => {
+  const row = {
+    selected: true,
+    classList: {
+      toggle(name, enabled) {
+        assert.equal(name, 'selected');
+        this.selected = enabled;
+      }
+    }
+  };
+  const highlights = [];
+  const state = { toolUpdates: 0, pickerStops: 0 };
+  const context = extractContext(
+    'function selectElement(el,row){',
+    'function updateElementTools(){',
+    ['selectElement', 'clearElementSelection'],
+    {
+      selectedEl: { tagName: 'DIV' },
+      pickerActive: true,
+      activeTab: 'elements',
+      frameContexts: [],
+      shadow: { querySelectorAll: () => [row] },
+      $: () => null,
+      highlightElement: element => highlights.push(element),
+      updateElementTools: () => { state.toolUpdates++; },
+      stopElementPicker: () => { state.pickerStops++; }
+    }
+  );
+
+  context.clearElementSelection();
+
+  assert.equal(context.selectedEl, null);
+  assert.equal(row.classList.selected, false);
+  assert.equal(highlights.at(-1), null);
+  assert.equal(state.toolUpdates, 1);
+  assert.equal(state.pickerStops, 1);
+});
+
+test('Iframe picker selects a cross-origin host element without opening its child document', () => {
+  const parentDocument = {};
+  const frameElement = { tagName: 'IFRAME', ownerDocument: parentDocument, isConnected: true };
+  const inaccessibleFrame = {
+    id: 'cross-origin-frame',
+    parentId: 'main',
+    label: 'External widget',
+    accessible: false,
+    element: frameElement
+  };
+  Object.defineProperty(inaccessibleFrame, 'document', {
+    get() { throw new Error('The inaccessible child document must not be read'); }
+  });
+  const parent = { id: 'main', accessible: true, document: parentDocument };
+  const row = { id: 'iframe-row' };
+  const state = { pickerStops: 0, domRenders: 0, selectedElement: null, selectedRow: null, logs: [] };
+  let context;
+  context = extractContext(
+    'function selectFrameElement(id){',
+    'function runAccessibilityCheck(){',
+    ['selectFrameElement'],
+    {
+      inspectorContextId: 'another-document',
+      nodeMap: new Map(),
+      getFrameContext: id => ({ main: parent, [inaccessibleFrame.id]: inaccessibleFrame })[id] || null,
+      stopElementPicker: () => { state.pickerStops++; },
+      switchTab: tab => {
+        state.tab = tab;
+        if (tab === 'elements') context.renderDom();
+      },
+      renderDom: () => {
+        state.domRenders++;
+        assert.equal(context.inspectorContextId, 'main');
+        context.nodeMap = new Map([['7', frameElement]]);
+      },
+      $: selector => selector === '#dom-tree [data-node-id="7"]' ? row : null,
+      selectElement: (element, selectedRow) => {
+        state.selectedElement = element;
+        state.selectedRow = selectedRow;
+      },
+      addLog: (type, args) => { state.logs.push({ type, args }); }
+    }
+  );
+
+  assert.equal(context.selectFrameElement(inaccessibleFrame.id), true);
+
+  assert.equal(state.pickerStops, 1);
+  assert.equal(state.domRenders, 1);
+  assert.equal(state.tab, 'elements');
+  assert.equal(state.selectedElement, frameElement);
+  assert.equal(state.selectedRow, row);
+  assert.equal(state.logs.at(-1).type, 'success');
+});
+
+test('Iframe picker refuses stale frame elements or frames under inaccessible parents', () => {
+  const parentDocument = {};
+  const frameElement = { tagName: 'IFRAME', ownerDocument: parentDocument, isConnected: true };
+  const parent = { id: 'blocked-parent', accessible: false, document: parentDocument };
+  const frame = { id: 'child-frame', parentId: parent.id, element: frameElement, label: 'Nested frame' };
+  const state = { pickerStops: 0, domRenders: 0, selections: 0, logs: [] };
+  const context = extractContext(
+    'function selectFrameElement(id){',
+    'function runAccessibilityCheck(){',
+    ['selectFrameElement'],
+    {
+      inspectorContextId: 'main',
+      nodeMap: new Map(),
+      getFrameContext: id => ({ [parent.id]: parent, [frame.id]: frame })[id] || null,
+      stopElementPicker: () => { state.pickerStops++; },
+      switchTab: () => {},
+      renderDom: () => { state.domRenders++; },
+      $: () => null,
+      selectElement: () => { state.selections++; },
+      addLog: (type, args) => { state.logs.push({ type, args }); }
+    }
+  );
+
+  assert.equal(context.selectFrameElement(frame.id), false);
+  assert.equal(state.pickerStops, 0);
+  assert.equal(state.domRenders, 0);
+  assert.equal(state.selections, 0);
+  assert.equal(state.logs.at(-1).type, 'warn');
+
+  parent.accessible = true;
+  frameElement.isConnected = false;
+  assert.equal(context.selectFrameElement(frame.id), false);
+  assert.equal(state.pickerStops, 0);
+  assert.equal(state.selections, 0);
 });
