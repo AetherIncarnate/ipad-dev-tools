@@ -4,6 +4,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const zlib = require('node:zlib');
+const { webcrypto } = require('node:crypto');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'ipad-devtools-source.js'), 'utf8');
 const parserStart = source.indexOf('// EXTENSION_PACKAGE_PARSER_START');
@@ -94,6 +95,18 @@ const wispStart = source.indexOf('// EXTENSION_WISP_TEST_START');
 const wispEnd = source.indexOf('// EXTENSION_WISP_TEST_END', wispStart);
 assert.notEqual(wispStart, -1, 'extension WISP helper start marker exists');
 assert.notEqual(wispEnd, -1, 'extension WISP helper end marker exists');
+const userScriptFetchStart = source.indexOf('// USERSCRIPT_FETCH_TEST_START');
+const userScriptFetchEnd = source.indexOf('// USERSCRIPT_FETCH_TEST_END', userScriptFetchStart);
+assert.notEqual(userScriptFetchStart, -1, 'userscript fetch helper start marker exists');
+assert.notEqual(userScriptFetchEnd, -1, 'userscript fetch helper end marker exists');
+const userScriptConnectStart = source.indexOf('function userScriptConnectAllowed(');
+const userScriptConnectEnd = source.indexOf('\n// USERSCRIPT_FETCH_TEST_START', userScriptConnectStart);
+assert.notEqual(userScriptConnectStart, -1, 'userscript @connect helper exists');
+assert.notEqual(userScriptConnectEnd, -1, 'userscript @connect helper end exists');
+const userScriptXhrStart = source.indexOf('function createUserScriptXmlHttpRequest(script) {');
+const userScriptXhrEnd = source.indexOf('\nfunction createUserScriptApi(script){', userScriptXhrStart);
+assert.notEqual(userScriptXhrStart, -1, 'userscript XHR helper exists');
+assert.notEqual(userScriptXhrEnd, -1, 'userscript XHR helper end exists');
 let browserFetchCalls = 0;
 const wispStorageValues = new Map();
 const wispLocalStorage = {
@@ -103,13 +116,22 @@ const wispLocalStorage = {
 };
 const storeSearchContext = vm.createContext({
   AbortController,
+  ArrayBuffer,
   Blob,
   Date,
   Promise,
+  TextDecoder,
+  TextEncoder,
+  Uint8Array,
   URL,
+  btoa,
   clearTimeout,
+  crypto: webcrypto,
+  decodeURIComponent,
   encodeURIComponent,
+  escape,
   fetch: (...args) => { browserFetchCalls++; throw new Error(`Unexpected native fetch: ${args[0]}`); },
+  location: { href: 'https://page.example/path', origin: 'https://page.example', hostname: 'page.example' },
   localStorage: wispLocalStorage,
   setTimeout,
   extractExtensionId: parserContext.extractExtensionId
@@ -117,10 +139,26 @@ const storeSearchContext = vm.createContext({
 vm.runInContext(
   `${source.slice(discoveryStart, discoveryEnd)}\n` +
     `${source.slice(wispStart, wispEnd)}\n` +
+    'function effectiveUserScriptConnects(script) { return script ? [...(script.connect || []), ...(script.userConnects || [])] : []; }\n' +
+    `${source.slice(userScriptConnectStart, userScriptConnectEnd)}\n` +
+    'let userScriptResources = new Map();\n' +
+    `${source.slice(userScriptFetchStart, userScriptFetchEnd)}\n` +
+    `${source.slice(userScriptXhrStart, userScriptXhrEnd)}\n` +
     `${source.slice(storeSearchStart, storeSearchEnd)}\n` +
     'this.fetchExtensionStoreResource = fetchExtensionStoreResource;\n' +
+    'this.loadExtensionWispApi = loadExtensionWispApi;\n' +
+    'this.getExtensionWispRelayCandidates = getExtensionWispRelayCandidates;\n' +
+    'this.readExtensionResponseBody = readExtensionResponseBody;\n' +
     'this.EXTENSION_WISP_MODULE_URL = EXTENSION_WISP_MODULE_URL;\n' +
+    'this.EXTENSION_WISP_MODULE_URLS = EXTENSION_WISP_MODULE_URLS;\n' +
     'this.EXTENSION_WISP_RELAYS = EXTENSION_WISP_RELAYS;\n' +
+    'this.fetchUserScriptPayload = fetchUserScriptPayload;\n' +
+    'this.fetchUserScriptText = fetchUserScriptText;\n' +
+    'this.createUserScriptXmlHttpRequest = createUserScriptXmlHttpRequest;\n' +
+    'this.prepareUserScriptDependencies = prepareUserScriptDependencies;\n' +
+    'this.userScriptResourceMap = userScriptResourceMap;\n' +
+    'this.userScriptConnectAllowed = userScriptConnectAllowed;\n' +
+    'this.userScriptResources = userScriptResources;\n' +
     'this.parseGoogleStoreSearchResults = parseGoogleStoreSearchResults;\n' +
     'this.searchGoogleStore = searchGoogleStore;\n' +
     'this.searchFirefoxAddons = searchFirefoxAddons;\n' +
@@ -612,12 +650,21 @@ test('finds Chrome Web Store results in search redirects, markdown, and embedded
   assert.equal(escapedResults[0].id, escapedId, 'escaped slash sequences in embedded page data are decoded');
 });
 
-function mockResponse(body, { status = 200, contentLength = '' } = {}) {
+function mockResponse(body, { status = 200, contentLength = '', contentType = 'text/plain; charset=utf-8', url = '', statusText = '' } = {}) {
   const buffer = Buffer.isBuffer(body) ? body : Buffer.from(String(body));
   return {
     ok: status >= 200 && status < 300,
     status,
-    headers: { get: name => name.toLowerCase() === 'content-length' ? contentLength : null },
+    statusText,
+    url,
+    headers: {
+      get(name) {
+        if (name.toLowerCase() === 'content-length') return contentLength || String(buffer.byteLength);
+        if (name.toLowerCase() === 'content-type') return contentType;
+        return null;
+      },
+      entries() { return [['content-length', contentLength || String(buffer.byteLength)], ['content-type', contentType]][Symbol.iterator](); }
+    },
     async text() { return buffer.toString('utf8'); },
     async arrayBuffer() { return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength); }
   };
@@ -673,8 +720,71 @@ test('uses the GUST-style WISP relay pool for store and package requests', () =>
     'wss://anura.pro/',
     'wss://nebulaproxy.io/wisp/',
     'wss://invisiproxy.com/wisp/',
-    'wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com/wisp/'
+    'wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com/wisp/',
+    'wss://freewisp.org/',
+    'wss://wisp.freewisp.org/',
+    'wss://wisp.mercurywork.shop/',
+    'wss://wisp.rhw.one/wisp/'
   ]);
+  assert.deepEqual(Array.from(storeSearchContext.EXTENSION_WISP_MODULE_URLS), [
+    'https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js',
+    'https://unpkg.com/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js'
+  ]);
+});
+
+test('tries the pinned Unpkg module mirror when the primary CDN fails', async () => {
+  const attempted = [];
+  class MockClientOptions {}
+  class MockClient {}
+  const module = { EpoxyClient: MockClient, EpoxyClientOptions: MockClientOptions, async default() {} };
+  const loaded = await storeSearchContext.loadExtensionWispApi({
+    moduleAttemptTimeoutMs: 100,
+    initTimeoutMs: 500,
+    async loadModule(url) {
+      attempted.push(url);
+      if (attempted.length === 1) throw new TypeError('CDN unavailable');
+      return module;
+    }
+  });
+
+  assert.equal(loaded, module);
+  assert.deepEqual(attempted, Array.from(storeSearchContext.EXTENSION_WISP_MODULE_URLS));
+});
+
+test('rejects unsafe WISP relay URLs and normalizes valid relay entries', () => {
+  const valid = storeSearchContext.getExtensionWispRelayCandidates({
+    relays: [
+      'wss://relay.example/wisp',
+      'wss://relay.example/wisp/',
+      'ws://insecure.example/',
+      'https://not-a-websocket.example/',
+      'wss://user:password@credentialed.example/',
+      'not a URL'
+    ]
+  });
+  assert.deepEqual(Array.from(valid), ['wss://relay.example/wisp/']);
+});
+
+test('bounds streamed extension responses and cancels an oversized body', async () => {
+  const chunks = [new Uint8Array([1, 2]), new Uint8Array([3, 4])];
+  let cancelled = false;
+  let index = 0;
+  const response = {
+    body: {
+      getReader() {
+        return {
+          async read() { return index < chunks.length ? { done: false, value: chunks[index++] } : { done: true }; },
+          async cancel() { cancelled = true; },
+          releaseLock() {}
+        };
+      }
+    }
+  };
+  await assert.rejects(
+    () => storeSearchContext.readExtensionResponseBody(response, 'arrayBuffer', 3, 'fixture package'),
+    error => error.code === 'EXTENSION_SIZE_LIMIT'
+  );
+  assert.equal(cancelled, true);
 });
 
 test('tunnels extension requests over WISP and retries the next relay after a failure', async () => {
@@ -706,6 +816,32 @@ test('tunnels extension requests over WISP and retries the next relay after a fa
   assert.equal(state.freed.length, 2, 'each short-lived tunnel client is cleaned up');
   assert.ok(statuses.some(message => message.includes('working.example')));
   assert.equal(browserFetchCalls, 0, 'all store traffic stays inside the WISP tunnel');
+});
+
+test('retries the next WISP relay after an aborted per-relay timeout', async () => {
+  const relays = ['wss://slow.example/', 'wss://fast.example/'];
+  const { runtime, state } = makeWispRuntime((endpoint, url, options) => {
+    if (endpoint === relays[0]) {
+      return new Promise((resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          const error = new Error('relay attempt timed out');
+          error.name = 'AbortError';
+          reject(error);
+        }, { once: true });
+      });
+    }
+    return mockResponse('usable response');
+  }, { relays });
+  runtime.totalTimeoutMs = 100;
+  runtime.firstRelayTimeoutMs = 5;
+  runtime.retryRelayTimeoutMs = 20;
+
+  const response = await storeSearchContext.fetchExtensionStoreResource(
+    'https://store.example/search', 'text', 1024, null, 'store search', null, runtime
+  );
+  assert.equal(response.wispRelay, relays[1]);
+  assert.deepEqual(state.calls.map(call => call.endpoint), relays);
+  assert.deepEqual(state.freed, relays, 'both short-lived relay clients are cleaned up');
 });
 
 test('retries another WISP relay when a store response is not parseable', async () => {
@@ -798,6 +934,309 @@ test('tunnels binary extension package responses through WISP with size validati
   assert.equal(browserFetchCalls, 0, 'binary package data stays inside the WISP tunnel');
 });
 
+test('includes WISP module loading in the extension request deadline', async () => {
+  const relays = ['wss://relay.example/'];
+  const { runtime, state } = makeWispRuntime(() => mockResponse('never requested'), { relays });
+  const originalLoadModule = runtime.loadModule;
+  runtime.moduleAttemptTimeoutMs = 100;
+  runtime.initTimeoutMs = 200;
+  runtime.totalTimeoutMs = 5;
+  runtime.loadModule = async url => {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return originalLoadModule(url);
+  };
+  const startedAt = Date.now();
+
+  await assert.rejects(
+    () => storeSearchContext.fetchExtensionStoreResource(
+      'https://store.example/search', 'text', 1024, null, 'store search', null, runtime
+    ),
+    /timed out while loading the WISP tunnel client/
+  );
+  assert.ok(Date.now() - startedAt < 100);
+  assert.equal(state.calls.length, 0, 'a relay is not contacted after the shared deadline expires');
+});
+
+test('limits non-idempotent userscript requests to one WISP relay', async () => {
+  const relays = ['wss://first-relay.example/', 'wss://second-relay.example/'];
+  const { runtime, state } = makeWispRuntime(() => mockResponse('saved'), { relays });
+  const result = await storeSearchContext.fetchUserScriptPayload(
+    { name: 'POST fixture' },
+    'https://api.example.test/write',
+    'text',
+    { method: 'POST', body: 'payload' },
+    { proxyFirst: true, fetch: async () => { throw new Error('direct fallback must not run'); }, wispRuntime: runtime }
+  );
+
+  assert.equal(result.data, 'saved');
+  assert.equal(state.calls.length, 1);
+  assert.equal(state.calls[0].endpoint, relays[0]);
+  assert.equal(state.calls[0].options.method, 'POST');
+  assert.equal(state.calls[0].options.body, 'payload');
+});
+
+test('tries every configured WISP relay after content validation failures', async () => {
+  const relays = ['wss://first.example/', 'wss://second.example/', 'wss://third.example/'];
+  const { runtime, state } = makeWispRuntime(endpoint => mockResponse(
+    endpoint === relays[2] ? 'valid script response' : '<html>relay interstitial</html>',
+    { contentType: endpoint === relays[2] ? 'text/javascript' : 'text/html' }
+  ), { relays });
+  const response = await storeSearchContext.fetchExtensionStoreResource(
+    'https://cdn.example/script.js',
+    'text',
+    1024,
+    null,
+    'script fetch',
+    text => {
+      if (text.startsWith('<html>')) throw new Error('Proxy returned an interstitial page.');
+      return text;
+    },
+    runtime
+  );
+
+  assert.equal(response.validated, 'valid script response');
+  assert.equal(response.wispRelay, relays[2]);
+  assert.deepEqual(state.calls.map(call => call.endpoint), relays);
+});
+
+test('fetches same-origin and CORS-readable userscript source with response and size limits', async () => {
+  const script = { name: 'Fetch fixture' };
+  const url = 'https://cdn.example/scripts/tool.js';
+  const sourceText = 'window.fetchFixture = true;';
+  let seenOptions;
+  const result = await storeSearchContext.fetchUserScriptPayload(script, url, 'text', {}, {
+    maxBytes: 1024,
+    async fetch(requestUrl, options) {
+      assert.equal(requestUrl, url);
+      seenOptions = options;
+      return mockResponse(sourceText, { contentType: 'text/javascript; charset=utf-8', url });
+    }
+  });
+
+  assert.equal(result.data, sourceText);
+  assert.equal(result.contentType, 'text/javascript');
+  assert.equal(result.status, 200);
+  assert.equal(result.transport, 'browser');
+  assert.equal(seenOptions.mode, 'cors');
+  assert.equal(seenOptions.credentials, 'omit');
+
+  await assert.rejects(
+    () => storeSearchContext.fetchUserScriptPayload(script, url, 'text', {}, {
+      maxBytes: 2,
+      async fetch(requestUrl) { return mockResponse(sourceText, { url: requestUrl }); }
+    }),
+    error => error.code === 'USER_SCRIPT_SIZE_LIMIT'
+  );
+});
+
+test('falls back through the WISP relay pool for CORS-blocked userscript imports and skips HTML relays', async () => {
+  const sourceText = 'window.proxiedUserScript = true;';
+  const relays = ['wss://html-relay.example/', 'wss://working-relay.example/'];
+  const { runtime, state } = makeWispRuntime(endpoint => mockResponse(
+    endpoint === relays[0] ? '<html>access denied</html>' : sourceText,
+    { contentType: endpoint === relays[0] ? 'text/html' : 'text/javascript' }
+  ), { relays });
+  const result = await storeSearchContext.fetchUserScriptText({ name: 'CORS fixture' }, 'https://cdn.example/script.user.js', {
+    fetch: async () => { throw new TypeError('Failed to fetch because of CORS.'); },
+    wispRuntime: runtime
+  });
+
+  assert.equal(result, sourceText);
+  assert.equal(state.calls.length, 2);
+  assert.equal(state.calls[0].url, 'https://cdn.example/script.user.js');
+  assert.equal(state.calls.every(call => call.options.credentials === 'omit'), true);
+});
+
+test('includes WISP setup and relay work in the userscript timeout', async () => {
+  const startedAt = Date.now();
+  await assert.rejects(
+    () => storeSearchContext.fetchUserScriptPayload({}, 'https://cdn.example/slow.js', 'text', {}, {
+      timeoutMs: 20,
+      proxyFirst: true,
+      fetch: async () => { throw new TypeError('browser CORS blocked'); },
+      fetchViaWisp: () => new Promise(() => {})
+    }),
+    error => error.name === 'TimeoutError'
+  );
+  assert.ok(Date.now() - startedAt < 500, 'the request timeout settles promptly instead of hanging on WISP setup');
+});
+
+test('cancels userscript payload work immediately when the caller aborts', async () => {
+  const controller = new AbortController();
+  const pending = storeSearchContext.fetchUserScriptPayload({}, 'https://cdn.example/slow.js', 'text', {
+    signal: controller.signal
+  }, {
+    timeoutMs: 1000,
+    proxyFirst: true,
+    fetch: async () => { throw new TypeError('browser CORS blocked'); },
+    fetchViaWisp: () => new Promise(() => {})
+  });
+  controller.abort();
+  await assert.rejects(pending, error => error.name === 'AbortError');
+});
+
+test('does not proxy non-HTTPS userscript requests or retry explicit HTTP errors', async () => {
+  let proxyCalls = 0;
+  await assert.rejects(
+    () => storeSearchContext.fetchUserScriptText({}, 'http://cdn.example/script.js', {
+      fetch: async () => { throw new TypeError('Load failed'); },
+      fetchViaWisp: async () => { proxyCalls++; throw new Error('unexpected proxy'); }
+    }),
+    /Load failed/
+  );
+  await assert.rejects(
+    () => storeSearchContext.fetchUserScriptText({}, 'https://cdn.example/missing.js', {
+      fetch: async url => mockResponse('not found', { status: 404, statusText: 'Not Found', url }),
+      fetchViaWisp: async () => { proxyCalls++; throw new Error('unexpected proxy'); }
+    }),
+    /Request failed: 404 Not Found/
+  );
+  assert.equal(proxyCalls, 0);
+});
+
+test('verifies userscript dependency integrity and accepts data/blob response schemes', async () => {
+  const sourceText = 'console.log("integrity");';
+  const digest = require('node:crypto').createHash('sha256').update(sourceText).digest('base64');
+  const url = `https://cdn.example/script.js#sha256=${digest}`;
+  const fetch = async requestUrl => mockResponse(sourceText, { contentType: 'text/javascript', url: requestUrl.split('#')[0] });
+  assert.equal(await storeSearchContext.fetchUserScriptText({}, url, { fetch }), sourceText);
+  await assert.rejects(
+    () => storeSearchContext.fetchUserScriptText({}, 'https://cdn.example/script.js#sha256=incorrect', { fetch }),
+    /Subresource integrity check failed/
+  );
+  await assert.rejects(
+    () => storeSearchContext.fetchUserScriptText({}, 'https://cdn.example/script.js#sha256=', { fetch }),
+    /integrity fragment is malformed/
+  );
+  let localOptions;
+  assert.equal(await storeSearchContext.fetchUserScriptText({}, 'data:text/javascript,console.log%281%29', {
+    fetch: async (requestUrl, options) => {
+      localOptions = options;
+      return mockResponse('console.log(1);', { contentType: 'text/javascript' });
+    }
+  }), 'console.log(1);');
+  assert.equal(localOptions.mode, 'same-origin', 'data/blob resources do not use CORS mode');
+  assert.equal(localOptions.credentials, 'same-origin');
+});
+
+test('prepares text dependencies and preserves binary @resource MIME types and URLs', async () => {
+  const script = {
+    id: 'resource-fixture',
+    name: 'Resource fixture',
+    require: ['https://cdn.example/dependency.js'],
+    resource: ['logo https://cdn.example/logo.png']
+  };
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
+  const requested = [];
+  const oldFetch = storeSearchContext.fetch;
+  storeSearchContext.fetch = async url => {
+    requested.push(url);
+    return url.endsWith('logo.png')
+      ? mockResponse(png, { contentType: 'image/png', url })
+      : mockResponse('window.dependencyLoaded = true;', { contentType: 'text/javascript', url });
+  };
+  try {
+    const prepared = await storeSearchContext.prepareUserScriptDependencies(script);
+    const resource = storeSearchContext.userScriptResourceMap(script).get('logo');
+    assert.equal(prepared.required[0], 'window.dependencyLoaded = true;');
+    assert.equal(resource.contentType, 'image/png');
+    assert.match(resource.blobURL, /^blob:/);
+    assert.equal(resource.text, storeSearchContext.userScriptResourceMap(script).get('logo').text);
+    assert.deepEqual(requested, ['https://cdn.example/dependency.js', 'https://cdn.example/logo.png']);
+  } finally {
+    storeSearchContext.fetch = oldFetch;
+  }
+});
+
+test('honors @connect wildcard roots and subdomains for GM network access', () => {
+  const script = { connect: ['*.example.test'] };
+  assert.equal(storeSearchContext.userScriptConnectAllowed(script, 'https://example.test/data'), true);
+  assert.equal(storeSearchContext.userScriptConnectAllowed(script, 'https://api.example.test/data'), true);
+  assert.equal(storeSearchContext.userScriptConnectAllowed(script, 'https://example-other.test/data'), false);
+});
+
+test('routes GM_xmlhttpRequest through WISP after @connect checks and treats HTTP error statuses as load responses', async () => {
+  const originalFetch = storeSearchContext.fetchUserScriptPayload;
+  const script = { connect: ['api.example.test'] };
+  const calls = [];
+  storeSearchContext.fetchUserScriptPayload = (...args) => {
+    calls.push(args);
+    return Promise.resolve({
+      data: '{"error":"missing"}',
+      bytes: new TextEncoder().encode('{"error":"missing"}').buffer,
+      contentType: 'application/json',
+      status: 404,
+      statusText: 'Not Found',
+      ok: false,
+      responseHeaders: 'content-length: 19',
+      finalUrl: args[1]
+    });
+  };
+  try {
+    const events = [];
+    const request = storeSearchContext.createUserScriptXmlHttpRequest(script);
+    request({
+      url: 'https://api.example.test/data',
+      responseType: 'json',
+      onload: value => events.push(['load', value.status, value.response.error]),
+      onerror: value => events.push(['error', value]),
+      onloadend: () => events.push(['end'])
+    });
+    await new Promise(resolve => setImmediate(resolve));
+
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][3].allowHttpErrors, true);
+    assert.equal(calls[0][3].ignoreIntegrity, true);
+    assert.equal(calls[0][4].proxyFirst, true);
+    assert.deepEqual(events, [['load', 404, 'missing'], ['end']]);
+  } finally {
+    storeSearchContext.fetchUserScriptPayload = originalFetch;
+  }
+});
+
+test('GM_xmlhttpRequest enforces timeout once even when its transport never settles', async () => {
+  const originalFetch = storeSearchContext.fetchUserScriptPayload;
+  const script = { connect: ['api.example.test'] };
+  const events = [];
+  storeSearchContext.fetchUserScriptPayload = () => new Promise(() => {});
+  try {
+    storeSearchContext.createUserScriptXmlHttpRequest(script)({
+      url: 'https://api.example.test/data',
+      timeout: 5,
+      ontimeout: () => events.push('timeout'),
+      onabort: () => events.push('abort'),
+      onerror: () => events.push('error'),
+      onloadend: () => events.push('end')
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    assert.deepEqual(events, ['timeout', 'end']);
+  } finally {
+    storeSearchContext.fetchUserScriptPayload = originalFetch;
+  }
+});
+
+test('GM_xmlhttpRequest aborts once and clears its pending timeout', async () => {
+  const originalFetch = storeSearchContext.fetchUserScriptPayload;
+  const script = { connect: ['api.example.test'] };
+  const events = [];
+  storeSearchContext.fetchUserScriptPayload = () => new Promise(() => {});
+  try {
+    const request = storeSearchContext.createUserScriptXmlHttpRequest(script)({
+      url: 'https://api.example.test/data',
+      timeout: 1000,
+      ontimeout: () => events.push('timeout'),
+      onabort: () => events.push('abort'),
+      onerror: () => events.push('error'),
+      onloadend: () => events.push('end')
+    });
+    request.abort();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ['abort', 'end']);
+  } finally {
+    storeSearchContext.fetchUserScriptPayload = originalFetch;
+  }
+});
+
 test('does not fall back to native fetch if the WISP client fails to load', async () => {
   const runtime = {
     relays: ['wss://one.example/'],
@@ -833,6 +1272,11 @@ test('generated build includes the pinned WISP client and does not bundle CORS-r
   assert.match(minified, /wss:\/\/mages\.io\/wisp\//);
   assert.match(minified, /wss:\/\/wisp\.terbiumon\.top\/wisp\//);
   assert.match(minified, /wss:\/\/anura\.pro\//);
+  assert.match(minified, /wss:\/\/freewisp\.org\//);
+  assert.match(minified, /wss:\/\/wisp\.mercurywork\.shop\//);
+  assert.match(minified, /unpkg\.com\/@mercuryworkshop\/epoxy-tls/);
+  assert.match(minified, /fetchUserScriptPayload/);
+  assert.match(minified, /createUserScriptXmlHttpRequest/);
   assert.doesNotMatch(minified, /api\.allorigins\.win|api\.codetabs\.com|corsproxy\.io/);
 });
 

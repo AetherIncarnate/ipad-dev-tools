@@ -75,7 +75,7 @@ The **User scripts** tab supports a bookmarklet-compatible userscript workflow:
 - Enable, disable, delete, export, save, and run scripts.
 - Run enabled scripts that match the current page.
 - Run a selected script manually when necessary.
-- Load `@require` and `@resource` files through browser-permitted fetches.
+- Load `@require` JavaScript and binary `@resource` files with bounded browser fetches; CORS-blocked cross-origin HTTPS resources can retry through the WISP relay pool.
 - Register userscript menu commands, value storage, styles, elements, notifications, clipboard actions, and supported GM APIs.
 - Check updates from declared `@updateURL` or `@downloadURL` values.
 - Automatically install trusted declared-source updates when automatic updates are enabled.
@@ -93,9 +93,11 @@ The dedicated top-level **Extensions** page is separate from the **User Scripts*
 
 - Google searches try the Chrome Web Store search page, parse its links and embedded results, then fall back to a public search-index query restricted to Chrome Web Store listing URLs. Quick-add downloads the CRX from Google’s update service; use a 32-character extension ID or a Chrome Web Store listing URL for direct add.
 - Firefox searches use Mozilla’s public Add-ons API. Quick-add downloads the current `.xpi` from a Mozilla-hosted URL; use an AMO add-on slug or `addons.mozilla.org/firefox/addon/...` URL for direct add.
-- Store searches and remote package downloads use a WISP-over-WebSocket tunnel modeled on [GUST's WISP transport](https://github.com/nautilus-os/GUST/tree/main/alts/gust-extension). A pinned `@mercuryworkshop/epoxy-tls@2.1.19-1` client loads on demand from jsDelivr, with failover across GUST's public WISP relay pool. Store traffic stays in the WISP tunnel; no generic public CORS-fetch proxy is used. WISP relays see destination hosts and traffic metadata; HTTPS remains TLS-protected end-to-end to the store.
+- Store searches and remote package downloads use a WISP-over-WebSocket tunnel modeled on [GUST's WISP transport](https://github.com/nautilus-os/GUST/tree/main/alts/gust-extension). The pinned `@mercuryworkshop/epoxy-tls@2.1.19-1` module is tried from jsDelivr and then Unpkg; the client can fail over across 13 configured public WISP relay endpoints and remembers the last successful relay. Store traffic stays in the WISP tunnel; no generic public CORS-fetch proxy is used. WISP relays see destination hosts and traffic metadata; HTTPS remains TLS-protected end-to-end to the store. The configured endpoints are fallbacks, not an availability guarantee.
 - Google searches parse store links and embedded results, then fall back to a DuckDuckGo index if Chrome Web Store HTML has no readable listings; DuckDuckGo receives that fallback query. Upload accepts any filename and detects CRX2/CRX3, ZIP/XPI archives, exported JSON backups, or manifest JSON by file contents. ZIP64 and encrypted ZIP entries are not supported. Deflate extraction includes an embedded fallback for browsers without `DecompressionStream('deflate-raw')`.
-- This tunnel only handles store search and package downloads. Installed extension content scripts still run in the page and follow the page's own CORS/network policy. Use a local package if you do not want to send store traffic through public WISP relays. Result cards link to the original official store listing.
+- For userscripts, same-origin and CORS-readable resources use browser fetch first; a cross-origin HTTPS network/CORS failure can fall back through the same WISP pool. `@require` text is checked for HTML error pages and supported integrity fragments, while `@resource` data preserves its MIME type and is exposed with a Blob URL. Fetches default to an 8 MiB response cap and a 20-second timeout.
+- `GM_xmlhttpRequest` enforces `@connect`, supports abort/timeout and response-size limits, and tries WISP first for cross-origin HTTPS. It may retry safe GET/HEAD requests directly if WISP fails; non-idempotent requests are not replayed through multiple relays. Cross-origin credentials are omitted. No generic public CORS-fetch proxy is used.
+- This tunnel does not handle installed extension content-script traffic. Content scripts still run in the page and follow the page's own CORS/network policy. Use local packages if you do not want store traffic to use public WISP relays. Result cards link to the original official store listing.
 - The browser unpacks CRX2, CRX3, XPI, and ZIP archives, including stored and DEFLATE-compressed entries. Package paths, sizes, and ZIP CRC checksums are validated before saving; this is corruption checking, not verification of a publisher signature.
 - The page reads Manifest V2/V3 metadata, requested permissions, content-script JavaScript/CSS, URL match/exclude rules, and supported glob filters. It can enable/disable packages, run matching content scripts on the current page, inspect packaged file names, export JSON backups, and remove packages.
 - A small compatibility shim supports common `chrome.runtime`, `chrome.storage.local`, `chrome.storage.sync`, `chrome.i18n`, and `chrome.extension` calls. Browser-specific APIs and permissions are not fully emulated.
@@ -128,7 +130,7 @@ If Safari strips the `javascript:` prefix while editing the bookmark, restore th
 | [`build-min.yml`](.github/workflows/build-min.yml) | GitHub Actions workflow that rebuilds the generated minified implementation. |
 | [`tampermonkey-compatibility-evaluation.md`](tampermonkey-compatibility-evaluation.md) | Detailed compatibility evaluation and known limitations. |
 | [`userscript-compatibility-report.md`](userscript-compatibility-report.md) | Userscript API and regression notes. |
-| [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, manifest registration, store-result parsing, WISP relay failover, URL matching, and storage shims. |
+| [`tests/extension-package.test.cjs`](tests/extension-package.test.cjs) | Dependency-free tests for archive parsing, store discovery, WISP relay failover, userscript resource fetching, GM request behavior, URL matching, and storage shims. |
 | [`tests/frames-network.test.cjs`](tests/frames-network.test.cjs) | Simulates accessible, cross-origin, and sandboxed frames; checks picker selection/clearing, timing-only network data, and safe console formatting. |
 | [`tests/loader.test.cjs`](tests/loader.test.cjs) | Guards the bookmarklet loader URL and verifies that the generated bundle contains the navigation. |
 
@@ -173,7 +175,7 @@ This project deliberately does not claim full Tampermonkey or Safari Web Extensi
 
 - `@run-at document-start` cannot run before a bookmarklet is tapped and injected.
 - Background execution and extension-wide script storage are unavailable.
-- `GM_xmlhttpRequest` is implemented with page-permitted requests, so CORS, `@connect`, credentials, and server policy apply.
+- `GM_xmlhttpRequest` is a bookmarklet-level compatibility API, not a browser extension API. Cross-origin requests require `@connect`; HTTPS can use the public WISP relay pool, while cross-origin credentials are deliberately omitted and browser/server restrictions still apply.
 - `GM_webRequest` affects future page-side requests observed by the compatibility layer; it is not browser-level request interception.
 - `GM_cookie` can only access cookies exposed through `document.cookie`; HttpOnly cookies are not available.
 - Isolated worlds from `@inject-into` and `@sandbox` cannot be created by a normal bookmarklet.
@@ -185,7 +187,7 @@ This project deliberately does not claim full Tampermonkey or Safari Web Extensi
 
 The bookmarklet executes with access to the current page. Only install userscripts and run code that you trust. A userscript or extension content script can modify the page and may be able to read data exposed to page JavaScript.
 
-The tool does not require a private remote backend. The loader fetches the generated implementation from the configured public CDN URL. Store searches and remote package downloads use a pinned Epoxy TLS module from jsDelivr and public WISP relays; WISP relays can observe destination hosts and traffic metadata, while HTTPS payloads remain TLS-protected to the store. A Chrome public-index fallback sends the search term to DuckDuckGo. The tunnel does not proxy installed extensions' runtime traffic. Extension records and namespaced extension values are stored in the current site's origin-scoped `localStorage`, which is not an extension security boundary. Use the Storage and Settings controls to clear saved data when required.
+The tool does not require a private remote backend. The loader fetches the generated implementation from the configured public CDN URL. Store searches, remote package downloads, and eligible userscript HTTPS resources can use the pinned Epoxy TLS module from jsDelivr or Unpkg and the configured public WISP relays. Relays can observe destination hosts and traffic metadata, while HTTPS payloads remain TLS-protected to their destination; cross-origin credentials are omitted. A Chrome public-index fallback sends the search term to DuckDuckGo. The tunnel does not proxy installed extensions' runtime traffic. Extension records and namespaced extension values are stored in the current site's origin-scoped `localStorage`, which is not an extension security boundary. Use the Storage and Settings controls to clear saved data when required.
 
 Markdown
 
