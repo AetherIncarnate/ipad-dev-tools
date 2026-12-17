@@ -1,6 +1,6 @@
 # iPad DevTools userscript compatibility report
 
-**Date:** 2026-09-15
+**Date:** 2026-12-08
 
 ## Result
 
@@ -13,9 +13,9 @@ The previous 62/62 API-surface result was produced before the new strict per-`@g
 - Packed bookmarklet startup.
 - Request-body/method preservation.
 
-The complete 62-check browser-style harness should be rerun after the permission changes before assigning a new API denominator.
+The complete 62-check browser-style harness should be rerun after the permission changes before assigning a new API denominator. The current repository regression suite passes **65/65 Node tests**, and `node --check` passes for both the readable source and generated bundle. These checks do not verify live WISP relay availability or substitute for real Safari/iPadOS testing.
 
-The focused tests ran against both the readable source and the current packed bookmarklet.
+The earlier focused harness ran against both the readable source and the packed bookmarklet; the current fetch/transport regression cases are covered by the repository Node suite.
 
 ## Passed areas
 
@@ -53,7 +53,8 @@ The focused tests ran against both the readable source and the current packed bo
 - Launch-time checks for declared userscript update URLs with automatic trusted-update installation and rollback history (separate end-to-end check)
 - Site-persistent manual network block and redirect rules with explicit confirmation (separate end-to-end check)
 - Visible URL import form with raw-text import (separate end-to-end check)
-- Transient URL fetch retry and clear HTML/CORS error handling (implementation check)
+- Bounded `@require`, `@resource`, and update-URL reads with text/binary decoding, HTML-page rejection, integrity verification, and WISP fallback for cross-origin HTTPS network/CORS failures (Node regression tests)
+- `GM_xmlhttpRequest` `@connect`, WISP-first HTTPS transport, safe-method fallback policy, response caps, timeout, and abort callbacks (Node regression tests)
 - Experimental user-script key helper detection and Shift keydown/keyup dispatch (separate end-to-end check)
 - Compact movable key dock rendering (separate end-to-end check)
 - Right-click, Alt, Control, letter, and number key detection/dispatch (separate end-to-end check)
@@ -66,7 +67,7 @@ Known intentional limitations remain:
 
 - Bookmarklet execution occurs after the page has loaded; `@run-at document-start` cannot be reproduced.
 - `@inject-into` and `@sandbox` do not create an extension-style isolated world.
-- `GM_xmlhttpRequest` is implemented through page-permitted `fetch`, so CORS, `@connect`, cookies, and server policy still apply.
+- `GM_xmlhttpRequest` remains a bookmarklet-level API. Cross-origin requests require `@connect`; HTTPS can use the configured public WISP relays, cross-origin credentials are omitted, and GET/HEAD may fall back to browser fetch if WISP fails. Non-idempotent requests are not automatically replayed across relays. The browser-style API is not equivalent to privileged extension networking.
 - `GM_webRequest` affects future page-side fetch/XHR calls only; it is not browser-level request interception.
 - `GM_cookie` can access only non-HttpOnly `document.cookie` values.
 - `GM_openInTab` now copies the generated URL instead of opening a popup, avoiding Safari popup blocking; clipboard permission still applies. `GM_download` and notifications remain subject to Safari download and permission rules.

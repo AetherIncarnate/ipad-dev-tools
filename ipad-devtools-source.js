@@ -660,11 +660,427 @@ function effectiveUserScriptExcludes(script){return script?[...(script.exclude||
 function effectiveUserScriptConnects(script){return script?[...(script.connect||[]),...(script.userConnects||[])]:[]}
 function userScriptPatternMatches(url,pattern){const value=String(pattern||'').trim();if(!value)return false;if(value==='<all_urls>')return/^(?:https?|file|ftp):\/\//i.test(url);if(value[0]==='/'&&value.lastIndexOf('/')>0){const end=value.lastIndexOf('/');try{return new RegExp(value.slice(1,end),value.slice(end+1)).test(url)}catch(e){return false}}const match=value.match(/^(\*|https?|file|ftp):\/\/(\*|(?:\*\.)?[^/*]+)(\/.*)$/i);if(match){const scheme=match[1]==='*'?'https?':match[1];let host=match[2];const path=match[3];let hostRegex;if(host==='*'){hostRegex='[^/]+'}else if(host.startsWith('*.')){const baseHost=host.slice(2).replace(/[.+?^${}()|[\]\\]/g,'\\$&');hostRegex='(?:[^/]+\\.)?'+baseHost}else{hostRegex=host.replace(/[.+?^${}()|[\]\\]/g,'\\$&')}const pathRegex=path.replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*');try{return new RegExp('^'+scheme+':\\/\\/'+hostRegex+pathRegex+'$','i').test(url)}catch(e){return false}}const escaped=value.replace(/[.+?^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*');try{return new RegExp('^'+escaped+'$','i').test(url)}catch(e){return false}}
 function userScriptMatchesPage(script){if(script.noframes&&window.top!==window)return false;const url=location.href;const excludes=effectiveUserScriptExcludes(script);if(excludes.some(pattern=>userScriptPatternMatches(url,pattern)))return false;const includes=effectiveUserScriptMatches(script);return!includes.length||includes.some(pattern=>userScriptPatternMatches(url,pattern))}
-function userScriptConnectAllowed(script,url){const target=new URL(url,location.href);if(target.origin===location.origin)return true;const host=target.hostname.toLowerCase(),patterns=effectiveUserScriptConnects(script).map(value=>String(value).toLowerCase().replace(/^https?:\/\//,'').split('/')[0]);return patterns.some(pattern=>pattern==='*'||pattern===host||pattern.startsWith('*.')&&host.endsWith(pattern.slice(1)))}
-function userScriptResourceMap(script){if(!userScriptResources.has(script.id))userScriptResources.set(script.id,new Map);return userScriptResources.get(script.id)}
-function userScriptResourceEntry(script,value){const parts=String(value||'').trim().split(/\s+/),name=parts.shift()||'',url=parts.join(' ');return{name,url}}
-function fetchUserScriptText(script,url){let requested;try{const cleaned=String(url||'').trim().replace(/^<|>$/g,'').replace(/^(?:['"])(.*)\1$/,'$1');requested=new URL(cleaned,location.href)}catch(error){return Promise.reject(Error(`Invalid user script URL: ${String(url||'')}`))}if(!/^(?:https?|data|blob):$/i.test(requested.protocol))return Promise.reject(Error('User script URLs must use http, https, data, or blob'));const integrity=requested.hash.match(/^#(sha256|sha384|sha512)=([^#]+)$/i);requested.hash='';const absolute=requested.href,cross=new URL(absolute).origin!==location.origin,options={mode:cross?'cors':'same-origin',credentials:cross?'omit':'same-origin',cache:'no-store',redirect:'follow'};const attempt=number=>fetch(absolute,options).then(response=>{if(!response.ok)throw Error(`Request failed: ${response.status} ${response.statusText||'HTTP error'}`);return response.text().then(text=>{const clean=text.replace(/^\uFEFF/,'').trimStart();if(!clean)throw Error('The URL returned an empty response');if(/^(?:<!doctype\s+html|<html(?:\s|>))/i.test(clean))throw Error('The URL returned an HTML page instead of raw JavaScript; use its raw or download URL');return text})}).catch(error=>{const message=String(error&&error.message||error);if(number<1&&/failed to fetch|networkerror|load failed|network request/i.test(message))return new Promise(resolve=>setTimeout(resolve,350)).then(()=>attempt(number+1));if(/failed to fetch|networkerror|load failed|network request/i.test(message))throw Error(`Could not fetch ${absolute}. The server may block browser CORS; use a CORS-readable raw URL or Import .user.js instead. (${message})`);throw error});return attempt(0).then(async text=>{if(!integrity)return text;if(typeof crypto==='undefined'||!crypto.subtle||typeof TextEncoder!=='function')throw Error('Subresource integrity cannot be verified in this browser');const digest=await crypto.subtle.digest(integrity[1].toUpperCase(),new TextEncoder().encode(text));let binary='';new Uint8Array(digest).forEach(byte=>binary+=String.fromCharCode(byte));const actual=btoa(binary).replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_'),expected=integrity[2].replace(/=+$/,'').replace(/\+/g,'-').replace(/\//g,'_');if(actual!==expected)throw Error(`Subresource integrity check failed for ${absolute}`);return text})}
-function prepareUserScriptDependencies(script){const required=script.require.map(url=>fetchUserScriptText(script,url)),resources=script.resource.map(async value=>{const entry=userScriptResourceEntry(script,value);if(!entry.name||!entry.url)return;const text=await fetchUserScriptText(script,entry.url),map=userScriptResourceMap(script);let blobURL='';try{blobURL=URL.createObjectURL(new Blob([text],{type:'text/plain'}))}catch(e){}map.set(entry.name,{url:new URL(entry.url,location.href).href,text,blobURL})});return Promise.all([Promise.all(required),Promise.all(resources)]).then(results=>({required:results[0],resources:results[1]}))}
+function userScriptConnectAllowed(script,url){const target=new URL(url,location.href);if(target.origin===location.origin)return true;const host=target.hostname.toLowerCase(),targetHost=target.host.toLowerCase(),patterns=effectiveUserScriptConnects(script).map(value=>String(value).trim().toLowerCase().replace(/^https?:\/\//,'').split('/')[0]);return patterns.some(pattern=>pattern==='*'||pattern===host||pattern===targetHost||pattern.startsWith('*.')&&(host===pattern.slice(2)||host.endsWith(pattern.slice(1))))}
+// USERSCRIPT_FETCH_TEST_START
+const USER_SCRIPT_FETCH_MAX_BYTES = 8 * 1024 * 1024;
+const USER_SCRIPT_FETCH_TIMEOUT_MS = 20000;
+
+function userScriptResourceMap(script) {
+  if (!userScriptResources.has(script.id)) userScriptResources.set(script.id, new Map);
+  return userScriptResources.get(script.id);
+}
+
+function userScriptResourceEntry(script, value) {
+  const parts = String(value || '').trim().split(/\s+/);
+  const name = parts.shift() || '';
+  return { name, url: parts.join(' ') };
+}
+
+function userScriptFetchIsNetworkError(error) {
+  const message = String(error && (error.message || error) || '').toLowerCase();
+  return !!error && (error.name === 'TypeError' || error.name === 'TimeoutError' || /failed to fetch|networkerror|load failed|network request|cors|cross-origin.*(?:blocked|fail)|network connection/.test(message));
+}
+
+function userScriptFetchMimeType(contentType, url) {
+  const declared = String(contentType || '').split(';')[0].trim().toLowerCase();
+  if (/^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/.test(declared)) return declared;
+  let pathname = '';
+  try { pathname = new URL(url, location.href).pathname.toLowerCase(); } catch (error) {}
+  const extension = pathname.match(/\.([a-z0-9]+)$/)?.[1] || '';
+  const types = {
+    js: 'text/javascript', mjs: 'text/javascript', cjs: 'text/javascript', json: 'application/json',
+    css: 'text/css', html: 'text/html', htm: 'text/html', txt: 'text/plain', xml: 'application/xml',
+    svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif',
+    webp: 'image/webp', avif: 'image/avif', ico: 'image/x-icon', woff: 'font/woff', woff2: 'font/woff2',
+    ttf: 'font/ttf', otf: 'font/otf', wasm: 'application/wasm', pdf: 'application/pdf'
+  };
+  return types[extension] || 'application/octet-stream';
+}
+
+function userScriptDecodeBytes(buffer, contentType = '') {
+  const match = String(contentType || '').match(/charset\s*=\s*["']?([^;"']+)/i);
+  const charset = match && match[1] ? match[1].trim() : 'utf-8';
+  const bytes = buffer instanceof ArrayBuffer ? new Uint8Array(buffer) : ArrayBuffer.isView(buffer)
+    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+    : new Uint8Array(buffer || 0);
+  if (typeof TextDecoder === 'function') {
+    try { return new TextDecoder(charset).decode(bytes); }
+    catch (error) { return new TextDecoder().decode(bytes); }
+  }
+  let text = '';
+  for (let index = 0; index < bytes.length; index += 8192) text += String.fromCharCode(...bytes.subarray(index, index + 8192));
+  try { return decodeURIComponent(escape(text)); } catch (error) { return text; }
+}
+
+function validateUserScriptText(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '').trimStart();
+  if (!clean) throw new Error('The URL returned an empty response.');
+  if (/^(?:<!doctype\s+html|<html(?:\s|>)|<head(?:\s|>)|<body(?:\s|>))/i.test(clean)) {
+    throw new Error('The URL returned an HTML page instead of raw JavaScript; use its raw or download URL.');
+  }
+  return text;
+}
+
+function userScriptIntegrityFromUrl(url) {
+  const hash = String(url && url.hash || '').replace(/^#/, '');
+  const match = hash.match(/^(sha256|sha384|sha512)=([^#]+)$/i);
+  if (match) return { algorithm: `SHA-${match[1].slice(3)}`, expected: match[2].replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_') };
+  if (/^sha\d*(?:=|$)/i.test(hash)) throw new Error('The userscript integrity fragment is malformed.');
+  return null;
+}
+
+async function verifyUserScriptIntegrity(bytes, integrity, url) {
+  if (!integrity) return;
+  if (typeof crypto === 'undefined' || !crypto.subtle || typeof TextEncoder !== 'function') {
+    throw new Error('Subresource integrity cannot be verified in this browser.');
+  }
+  const data = bytes instanceof ArrayBuffer ? bytes : ArrayBuffer.isView(bytes)
+    ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)
+    : new Uint8Array(bytes || 0).buffer;
+  const digest = await crypto.subtle.digest(integrity.algorithm, data);
+  let binary = '';
+  new Uint8Array(digest).forEach(byte => { binary += String.fromCharCode(byte); });
+  const actual = btoa(binary).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+  if (actual !== integrity.expected) throw new Error(`Subresource integrity check failed for ${url}`);
+}
+
+function userScriptFetchHeaders(headers) {
+  const entries = [];
+  try {
+    if (headers && typeof headers.forEach === 'function') headers.forEach((value, key) => entries.push(`${key}: ${value}`));
+    else if (headers && typeof headers.entries === 'function') for (const [key, value] of headers.entries()) entries.push(`${key}: ${value}`);
+  } catch (error) {}
+  return entries.join('\r\n');
+}
+
+function userScriptPromiseWithTimeout(promise, timeoutMs, message, onTimeout) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const timeoutId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try { onTimeout?.(); } catch (error) {}
+      const timeoutError = new Error(message);
+      timeoutError.name = 'TimeoutError';
+      reject(timeoutError);
+    }, Math.max(1, Number(timeoutMs) || 1));
+    Promise.resolve(promise).then(value => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      resolve(value);
+    }, error => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      reject(error);
+    });
+  });
+}
+
+async function userScriptReadResponse(response, maxBytes, sourceLabel) {
+  const status = Number(response && response.status) || 0;
+  const ok = typeof (response && response.ok) === 'boolean' ? response.ok : status >= 200 && status < 300;
+  let declaredType = '';
+  try { declaredType = response && response.headers && typeof response.headers.get === 'function' ? response.headers.get('content-type') : ''; } catch (error) {}
+  const contentType = userScriptFetchMimeType(declaredType, response && response.url || sourceLabel);
+  const responseHeaders = userScriptFetchHeaders(response && response.headers);
+  if (!response) throw new Error('The request returned no response.');
+  let finalUrl = String(response.url || sourceLabel);
+  if (response.url) {
+    const original = new URL(sourceLabel, location.href);
+    const final = new URL(response.url);
+    const isHttp = /^https?:$/.test(final.protocol);
+    const isSameLocalScheme = ['data:', 'blob:'].includes(original.protocol) && final.protocol === original.protocol;
+    if ((!isHttp && !isSameLocalScheme) || (original.protocol === 'https:' && final.protocol !== 'https:') || final.username || final.password) {
+      throw new Error('The resource redirected to an unsafe URL.');
+    }
+    finalUrl = final.href;
+  }
+  let contentLength = 0;
+  try { contentLength = Number(response && response.headers && response.headers.get('content-length')) || 0; } catch (error) {}
+  if (contentLength > maxBytes) {
+    const error = new Error(`The resource exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
+    error.code = 'USER_SCRIPT_SIZE_LIMIT';
+    throw error;
+  }
+  let body = null;
+  try { body = response && response.body; } catch (error) {}
+  let bytes;
+  if (body && typeof body.getReader === 'function') {
+    const reader = body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (true) {
+        const result = await reader.read();
+        if (!result || result.done) break;
+        const chunk = result.value instanceof Uint8Array ? result.value : new Uint8Array(result.value);
+        size += chunk.byteLength;
+        if (size > maxBytes) {
+          try { await reader.cancel(); } catch (error) {}
+          const limitError = new Error(`The resource exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
+          limitError.code = 'USER_SCRIPT_SIZE_LIMIT';
+          throw limitError;
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch (error) {}
+    }
+    const combined = new Uint8Array(size);
+    let offset = 0;
+    chunks.forEach(chunk => { combined.set(chunk, offset); offset += chunk.byteLength; });
+    bytes = combined.buffer;
+  } else {
+    bytes = await response.arrayBuffer();
+    if (bytes.byteLength > maxBytes) {
+      const error = new Error(`The resource exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
+      error.code = 'USER_SCRIPT_SIZE_LIMIT';
+      throw error;
+    }
+  }
+  return { bytes, contentType, finalUrl, status, statusText: String(response && response.statusText || ''), ok, responseHeaders };
+}
+
+async function fetchUserScriptPayload(script, url, responseType = 'text', requestInit = {}, runtime = {}) {
+  requestInit = requestInit && typeof requestInit === 'object' ? requestInit : {};
+  runtime = runtime && typeof runtime === 'object' ? runtime : {};
+  let requested;
+  try {
+    const cleaned = String(url || '').trim().replace(/^<|>$/g, '').replace(/^(?:['"])(.*)\1$/, '$1');
+    requested = new URL(cleaned, location.href);
+  } catch (error) {
+    throw new Error(`Invalid user script URL: ${String(url || '')}`);
+  }
+  if (!/^(?:https?|data|blob):$/i.test(requested.protocol)) throw new Error('User script URLs must use http, https, data, or blob.');
+  if (requested.username || requested.password) throw new Error('Credentialed user script URLs are not allowed.');
+  const integrity = requestInit.ignoreIntegrity === true ? null : userScriptIntegrityFromUrl(requested);
+  requested.hash = '';
+  const absolute = requested.href;
+  const isHttp = /^https?:$/.test(requested.protocol);
+  const cross = isHttp && requested.origin !== location.origin;
+  const method = String(requestInit.method || 'GET').toUpperCase();
+  const allowHttpErrors = requestInit.allowHttpErrors === true || runtime.allowHttpErrors === true;
+  const proxyFirst = runtime.proxyFirst === true;
+  const maxBytes = Math.max(1, Number(runtime.maxBytes) || USER_SCRIPT_FETCH_MAX_BYTES);
+  const timeoutMs = Math.max(1, Number(runtime.timeoutMs) || USER_SCRIPT_FETCH_TIMEOUT_MS);
+  const requestFetch = runtime.fetch || (typeof fetch === 'function' ? fetch : null);
+  const input = { ...(requestInit || {}) };
+  delete input.allowHttpErrors;
+  delete input.proxyFirst;
+  delete input.ignoreIntegrity;
+
+  const callerSignal = input.signal;
+  const requestController = typeof AbortController === 'function' ? new AbortController() : null;
+  let callerAbortListener = null;
+  if (requestController && callerSignal) {
+    if (callerSignal.aborted) requestController.abort();
+    else if (typeof callerSignal.addEventListener === 'function') {
+      callerAbortListener = () => requestController.abort();
+      callerSignal.addEventListener('abort', callerAbortListener, { once: true });
+    }
+  }
+  const requestSignal = requestController ? requestController.signal : callerSignal;
+  if (requestSignal && requestSignal.aborted) {
+    const error = new Error('User script request aborted.');
+    error.name = 'AbortError';
+    throw error;
+  }
+  let transportAbortListener = null;
+  let abortPromise = null;
+  if (requestSignal && typeof requestSignal.addEventListener === 'function') {
+    abortPromise = new Promise((resolve, reject) => {
+      const rejectAbort = () => {
+        const error = new Error('User script request aborted.');
+        error.name = 'AbortError';
+        reject(error);
+      };
+      if (requestSignal.aborted) rejectAbort();
+      else {
+        transportAbortListener = rejectAbort;
+        requestSignal.addEventListener('abort', rejectAbort, { once: true });
+      }
+    });
+  }
+
+  const options = {
+    ...input,
+    mode: cross ? 'cors' : 'same-origin',
+    credentials: cross ? 'omit' : (input.credentials || 'same-origin'),
+    cache: input.cache || 'no-store',
+    redirect: ['follow', 'error', 'manual'].includes(input.redirect) ? input.redirect : 'follow'
+  };
+  const startedAt = Date.now();
+  const remainingTimeout = () => Math.max(1, timeoutMs - (Date.now() - startedAt));
+
+  const nativeRequest = async () => {
+    if (typeof requestFetch !== 'function') throw new Error('Fetch is unavailable in this browser.');
+    const localController = typeof AbortController === 'function' ? new AbortController() : null;
+    let localAbortListener = null;
+    const nativeOptions = { ...options };
+    if (localController) {
+      nativeOptions.signal = localController.signal;
+      if (requestSignal) {
+        if (requestSignal.aborted) localController.abort();
+        else if (typeof requestSignal.addEventListener === 'function') {
+          localAbortListener = () => localController.abort();
+          requestSignal.addEventListener('abort', localAbortListener, { once: true });
+        }
+      }
+    } else {
+      nativeOptions.signal = requestSignal;
+    }
+    try {
+      const response = await userScriptPromiseWithTimeout(
+        Promise.resolve().then(() => requestFetch(absolute, nativeOptions)),
+        remainingTimeout(),
+        `The request timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`,
+        () => localController && localController.abort()
+      );
+      const status = Number(response && response.status) || 0;
+      const ok = typeof (response && response.ok) === 'boolean' ? response.ok : status >= 200 && status < 300;
+      if (!response || (!ok && !allowHttpErrors)) throw new Error(`Request failed: ${status} ${response && response.statusText || 'HTTP error'}`);
+      const result = await userScriptPromiseWithTimeout(
+        userScriptReadResponse(response, maxBytes, absolute),
+        remainingTimeout(),
+        `The request timed out while reading the response after ${Math.ceil(timeoutMs / 1000)} seconds.`,
+        () => localController && localController.abort()
+      );
+      return { ...result, transport: 'browser' };
+    } finally {
+      if (localAbortListener && requestSignal && typeof requestSignal.removeEventListener === 'function') {
+        try { requestSignal.removeEventListener('abort', localAbortListener); } catch (error) {}
+      }
+    }
+  };
+
+  const wispRequest = async () => {
+    if (typeof runtime.fetchViaWisp === 'function') {
+      return runtime.fetchViaWisp(absolute, { ...options, signal: requestSignal }, maxBytes, remainingTimeout(), allowHttpErrors);
+    }
+    if (typeof fetchExtensionStoreResource !== 'function') throw new Error('The WISP request transport is unavailable.');
+    const safeMethod = method === 'GET' || method === 'HEAD';
+    const wispRuntime = {
+      ...(runtime.wispRuntime || {}),
+      requestInit: { ...options, signal: requestSignal },
+      allowHttpErrors,
+      totalTimeoutMs: remainingTimeout(),
+      ...(safeMethod ? {} : { maxRelays: 1 })
+    };
+    const validate = responseType === 'text' ? (bytes, metadata = {}) => {
+      validateUserScriptText(userScriptDecodeBytes(bytes, metadata.contentType || 'text/plain'));
+      return bytes;
+    } : null;
+    const response = await fetchExtensionStoreResource(
+      absolute,
+      'arrayBuffer',
+      maxBytes,
+      null,
+      `User script resource${script && script.name ? ` for ${script.name}` : ''}`,
+      validate,
+      wispRuntime
+    );
+    return {
+      bytes: response.data,
+      contentType: userScriptFetchMimeType(response.contentType, response.finalUrl || absolute),
+      finalUrl: response.finalUrl || absolute,
+      status: response.status,
+      statusText: response.statusText,
+      ok: response.ok,
+      responseHeaders: response.responseHeaders,
+      transport: 'WISP'
+    };
+  };
+
+  const performRequest = async () => {
+    let result;
+    const safeMethod = method === 'GET' || method === 'HEAD';
+    if (proxyFirst && cross && requested.protocol === 'https:') {
+      try { result = await wispRequest(); }
+      catch (proxyError) {
+        if (requestSignal && requestSignal.aborted) throw proxyError;
+        if (!safeMethod) {
+          throw new Error(`The cross-origin ${method} request could not use WISP. It was not retried directly to avoid sending a non-idempotent request twice. ${proxyError && (proxyError.message || proxyError) || proxyError}`);
+        }
+        try { result = await nativeRequest(); }
+        catch (nativeError) {
+          throw new Error(`The cross-origin request failed through WISP and browser fetch. WISP: ${proxyError && (proxyError.message || proxyError) || proxyError}; browser: ${nativeError && (nativeError.message || nativeError) || nativeError}`);
+        }
+      }
+    } else {
+      try { result = await nativeRequest(); }
+      catch (nativeError) {
+        const canRetryThroughWisp = safeMethod && cross && requested.protocol === 'https:' && userScriptFetchIsNetworkError(nativeError);
+        if (!canRetryThroughWisp) throw nativeError;
+        try { result = await wispRequest(); }
+        catch (proxyError) {
+          throw new Error(`Could not fetch ${absolute} from the browser or WISP. Browser: ${nativeError && (nativeError.message || nativeError) || nativeError}; WISP: ${proxyError && (proxyError.message || proxyError) || proxyError}`);
+        }
+      }
+    }
+
+    if (!allowHttpErrors && result.ok === false) throw new Error(`Request failed: ${result.status} ${result.statusText || 'HTTP error'}`);
+    await verifyUserScriptIntegrity(result.bytes, integrity, absolute);
+    const bytes = result.bytes instanceof ArrayBuffer ? result.bytes : ArrayBuffer.isView(result.bytes)
+      ? result.bytes.buffer.slice(result.bytes.byteOffset, result.bytes.byteOffset + result.bytes.byteLength)
+      : new Uint8Array(result.bytes || 0).buffer;
+    const contentType = userScriptFetchMimeType(result.contentType, result.finalUrl || absolute);
+    const data = responseType === 'arrayBuffer' || responseType === 'arraybuffer' ? bytes : userScriptDecodeBytes(bytes, contentType);
+    return { ...result, bytes, data, contentType, integrity, requestedUrl: absolute };
+  };
+
+  try {
+    const operation = abortPromise ? Promise.race([performRequest(), abortPromise]) : performRequest();
+    return await userScriptPromiseWithTimeout(
+      operation,
+      timeoutMs,
+      `The request timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`,
+      () => requestController && requestController.abort()
+    );
+  } finally {
+    if (callerAbortListener && callerSignal && typeof callerSignal.removeEventListener === 'function') {
+      try { callerSignal.removeEventListener('abort', callerAbortListener); } catch (error) {}
+    }
+    if (transportAbortListener && requestSignal && typeof requestSignal.removeEventListener === 'function') {
+      try { requestSignal.removeEventListener('abort', transportAbortListener); } catch (error) {}
+    }
+  }
+}
+
+async function fetchUserScriptText(script, url, runtime = {}) {
+  const result = await fetchUserScriptPayload(script, url, 'text', {}, runtime);
+  validateUserScriptText(result.data);
+  return result.data;
+}
+
+async function prepareUserScriptDependencies(script) {
+  const requiredPromise = Promise.all(script.require.map(url => fetchUserScriptText(script, url)));
+  const resourcePromise = Promise.all(script.resource.map(async value => {
+    const entry = userScriptResourceEntry(script, value);
+    if (!entry.name || !entry.url) return null;
+    const result = await fetchUserScriptPayload(script, entry.url, 'arrayBuffer');
+    return { name: entry.name, url: result.finalUrl || new URL(entry.url, location.href).href, bytes: result.bytes, text: userScriptDecodeBytes(result.bytes, result.contentType), contentType: result.contentType };
+  }));
+  const [required, resourceResults] = await Promise.all([requiredPromise, resourcePromise]);
+  const nextResources = new Map();
+  try {
+    resourceResults.filter(Boolean).forEach(resource => {
+      const blobURL = URL.createObjectURL(new Blob([resource.bytes], { type: resource.contentType || 'application/octet-stream' }));
+      const previous = nextResources.get(resource.name);
+      if (previous && previous.blobURL) try { URL.revokeObjectURL(previous.blobURL); } catch (error) {}
+      nextResources.set(resource.name, { url: resource.url, text: resource.text, contentType: resource.contentType, blobURL });
+    });
+  } catch (error) {
+    nextResources.forEach(resource => { if (resource.blobURL) try { URL.revokeObjectURL(resource.blobURL); } catch (revokeError) {} });
+    throw error;
+  }
+  const previousResources = userScriptResources.get(script.id);
+  if (previousResources) previousResources.forEach(resource => { if (resource && resource.blobURL) try { URL.revokeObjectURL(resource.blobURL); } catch (error) {} });
+  userScriptResources.set(script.id, nextResources);
+  return { required, resources: resourceResults.filter(Boolean) };
+}
+// USERSCRIPT_FETCH_TEST_END
 function emitUserScriptNavigationChange(){const next=location.href;if(next===lastObservedURL)return;const oldURL=lastObservedURL;lastObservedURL=next;const event=new CustomEvent('urlchange',{detail:{url:next,oldURL}});window.dispatchEvent(event);if(typeof userScriptURLChangeHandler==='function')try{userScriptURLChangeHandler.call(window,event)}catch(error){addLog('error',[formatException(error,'window.onurlchange handler failed')])}userScriptAutoRunKeys=new Set([...userScriptAutoRunKeys].filter(key=>!key.endsWith('|'+oldURL)));userScripts.filter(script=>script.enabled&&script.runAt!=='context-menu'&&userScriptMatchesPage(script)).forEach(script=>scheduleAutomaticUserScript(script))}
 function installUserScriptNavigationObserver(){if(userScriptNavigationInstalled)return;userScriptNavigationInstalled=true;lastObservedURL=location.href;userScriptNavigationOriginals={};['pushState','replaceState'].forEach(method=>{const original=history[method];userScriptNavigationOriginals[method]=original;history[method]=function(){const result=original.apply(this,arguments);emitUserScriptNavigationChange();return result}});window.addEventListener('popstate',emitUserScriptNavigationChange);window.addEventListener('hashchange',emitUserScriptNavigationChange)}
 function uninstallUserScriptNavigationObserver(){if(!userScriptNavigationInstalled)return;const originals=userScriptNavigationOriginals||{};Object.keys(originals).forEach(method=>{try{history[method]=originals[method]}catch(e){}});window.removeEventListener('popstate',emitUserScriptNavigationChange);window.removeEventListener('hashchange',emitUserScriptNavigationChange);if(urlChangeSupportInstalled){try{if(userScriptURLChangePreviousDescriptor)Object.defineProperty(window,'onurlchange',userScriptURLChangePreviousDescriptor);else delete window.onurlchange}catch(e){}urlChangeSupportInstalled=false;userScriptURLChangeHandler=null;userScriptURLChangePreviousDescriptor=null}userScriptNavigationOriginals=null;userScriptNavigationInstalled=false}
@@ -686,7 +1102,121 @@ function renderNetworkRules(){const list=$('#network-rules-list'),cnt=$('#net-ru
 function addNetworkRule(){const patternInput=$('#network-rule-pattern'),actionInput=$('#network-rule-action'),targetInput=$('#network-rule-target'),pattern=String(patternInput&&patternInput.value||'').trim(),action=actionInput&&actionInput.value==='redirect'?'redirect':'block',redirect=String(targetInput&&targetInput.value||'').trim();if(!pattern){addLog('warn',['Enter a URL pattern for the network rule']);return}if(action==='redirect'){try{new URL(redirect,location.href)}catch(e){addLog('warn',['Enter a valid redirect URL']);return}}if(!confirm(`${action==='redirect'?'Redirect':'Block'} future requests matching ${pattern} on this site?`))return;networkRules.push({id:userScriptId(),pattern,action,redirect,enabled:true});writeNetworkRules();renderNetworkRules();if(patternInput)patternInput.value='';if(targetInput)targetInput.value='';addLog('success',[`Saved ${action} network rule for this site: ${pattern}`])}
 function handleNetworkRuleAction(event){const button=event.target.closest('[data-network-rule-action]');if(!button)return;const action=button.dataset.networkRuleAction;if(action==='add'){addNetworkRule();return}const id=button.dataset.networkRuleId,rule=networkRules.find(item=>item.id===id);if(!rule)return;if(action==='toggle')rule.enabled=!rule.enabled;if(action==='delete')networkRules=networkRules.filter(item=>item.id!==id);writeNetworkRules();renderNetworkRules();addLog('info',[action==='delete'?'Removed network rule':`${rule.enabled?'Enabled':'Disabled'} network rule: ${rule.pattern}`])}
 function showUserScriptNotification(text,title,onclick){let host=userNotificationRoot;if(!host||!host.isConnected){host=document.createElement('div');host.id='__ipad_devtools_user_notifications__';host.style.cssText='position:fixed;top:12px;right:12px;z-index:2147483646;display:flex;flex-direction:column;gap:8px;width:min(360px,calc(100vw - 24px));font:13px -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;pointer-events:none';(document.body||document.documentElement).appendChild(host);userNotificationRoot=host}const card=document.createElement('div');card.style.cssText='position:relative;padding:10px 32px 10px 12px;background:#151a21;color:#e7ebf2;border:1px solid #7188ff;border-radius:6px;box-shadow:0 5px 18px #000b;pointer-events:auto;cursor:pointer;line-height:1.35';const heading=document.createElement('strong');heading.textContent=String(title||'User script');heading.style.display='block';const body=document.createElement('span');body.textContent=String(text||'');const close=document.createElement('button');close.type='button';close.textContent='×';close.setAttribute('aria-label','Close notification');close.style.cssText='position:absolute;top:4px;right:6px;border:0;background:transparent;color:#cbd5e1;font-size:18px;line-height:20px;cursor:pointer';close.addEventListener('click',event=>{event.stopPropagation();card.remove()});card.append(heading,body,close);card.addEventListener('click',event=>{if(event.target!==close&&typeof onclick==='function')try{onclick.call(card,event)}catch(error){addLog('error',[formatException(error,'User notification action failed')])}});host.appendChild(card);const timer=setTimeout(()=>card.remove(),8000);return{close(){clearTimeout(timer);card.remove()},get closed(){return!card.isConnected}}}
-function createUserScriptApi(script){const values=script.values&&typeof script.values==='object'&&!Array.isArray(script.values)?script.values:(script.values={}),persist=()=>{const index=userScripts.findIndex(item=>item.id===script.id);if(index>=0){userScripts[index]=script;writeUserScripts(userScripts)}},runtime=()=>{if(!userScriptValueListeners.has(script.id))userScriptValueListeners.set(script.id,new Map);if(!userScriptCommands.has(script.id))userScriptCommands.set(script.id,new Map);return{listeners:userScriptValueListeners.get(script.id),commands:userScriptCommands.get(script.id)}},getValue=(key,defaultValue)=>Object.prototype.hasOwnProperty.call(values,key)?values[key]:defaultValue,setValue=(key,value)=>{const oldValue=getValue(key);values[key]=value;persist();try{renderUserScriptStorage();renderUserScriptStorageBadge()}catch(e){}runtime().listeners.forEach(listener=>{if(listener.key===String(key))try{listener.callback(String(key),oldValue,value,!!listener.remote)}catch(error){addLog('error',[formatException(error,'User script value listener failed')])}});return value},deleteValue=key=>{const oldValue=getValue(key);delete values[key];persist();try{renderUserScriptStorage();renderUserScriptStorageBadge()}catch(e){}runtime().listeners.forEach(listener=>{if(listener.key===String(key))try{listener.callback(String(key),oldValue,undefined,false)}catch(error){addLog('error',[formatException(error,'User script value listener failed')])}})},listValues=()=>Object.keys(values),getValues=keysOrDefaults=>{if(Array.isArray(keysOrDefaults))return Object.fromEntries(keysOrDefaults.map(key=>[key,getValue(key)]));if(keysOrDefaults&&typeof keysOrDefaults==='object')return Object.fromEntries(Object.keys(keysOrDefaults).map(key=>[key,getValue(key,keysOrDefaults[key])]));return Object.fromEntries(Object.keys(values).map(key=>[key,values[key]]))},setValues=next=>{if(next&&typeof next==='object')Object.entries(next).forEach(([key,value])=>setValue(key,value));return next},deleteValues=keys=>{(Array.isArray(keys)?keys:[keys]).filter(key=>key!==undefined).forEach(deleteValue);return true},addValueChangeListener=(key,callback)=>{if(typeof callback!=='function')return 0;const id=Date.now()+Math.random(),state=runtime();state.listeners.set(id,{key:String(key),callback,remote:false});return id},removeValueChangeListener=id=>runtime().listeners.delete(id),addStyle=css=>{const styleNode=document.createElement('style');styleNode.textContent=String(css||'');styleNode.setAttribute('data-ipad-userscript',script.id);(document.head||document.documentElement).appendChild(styleNode);if(!userScriptStyles.has(script.id))userScriptStyles.set(script.id,new Set);userScriptStyles.get(script.id).add(styleNode);return styleNode},addElement=(parentOrTag,tagOrAttributes,maybeAttributes)=>{let parent=document.head||document.documentElement,tag,attributes;if(typeof parentOrTag==='string'){tag=parentOrTag;attributes=tagOrAttributes}else{parent=parentOrTag||parent;tag=tagOrAttributes;attributes=maybeAttributes}if(!tag)throw Error('GM_addElement requires a tag name');const element=document.createElement(String(tag));Object.entries(attributes||{}).forEach(([key,value])=>{if(key==='textContent'||key==='text')element.textContent=String(value);else if(key==='style'&&value&&typeof value==='object')Object.assign(element.style,value);else try{if(/^on[a-z]+$/i.test(key)&&typeof value==='function')element.addEventListener(key.slice(2),value);else if(key in element)element[key]=value;else element.setAttribute(key,String(value))}catch(e){element.setAttribute(key,String(value))}});parent.appendChild(element);if(!userScriptElements.has(script.id))userScriptElements.set(script.id,new Set);userScriptElements.get(script.id).add(element);return element},removeElement=element=>{if(element&&element.remove)element.remove();if(userScriptElements.has(script.id))userScriptElements.get(script.id).delete(element);return true},openInTab=url=>{const target=String(url??'');const copied=copyText(target);copied.then(()=>{addLog('success',['User script link URL copied to the clipboard']);showUserScriptNotification('The generated link URL was copied.','User-script link copied')}).catch(error=>{addLog('error',[formatException(error,'Copying user-script link failed')]);showUserScriptNotification('The generated link could not be copied.','User-script link copy failed')});return{close:()=>{},focus:()=>{},get closed(){return true}}},setClipboard=(value,type,callback)=>{const result=copyText(String(value??''));if(typeof callback==='function')result.then(()=>callback(true),()=>callback(false));return result},notify=(text,title,icon,onclick)=>{let options={};if(text&&typeof text==='object'){options=text;text=options.text||options.body||'';title=options.title;icon=options.image||options.icon;onclick=options.onclick}addLog('info',[`User script notification${title?` — ${title}`:''}: ${text}`]);if(typeof Notification==='function'&&Notification.permission==='granted'){try{const notification=new Notification(String(title||'User script'),{body:String(text||''),icon});if(typeof onclick==='function')notification.onclick=onclick;return notification}catch(e){}}return showUserScriptNotification(text,title,onclick)},log=(...args)=>addLog('log',args),registerMenuCommand=(name,callback,accessKey)=>{const id=userScriptId(),state=runtime();state.commands.set(id,{id,name:String(name),callback,accessKey:String(accessKey||''),scriptId:script.id});renderUserScriptCommands();try{renderUserScriptSettings()}catch(e){}return id},unregisterMenuCommand=id=>{const removed=runtime().commands.delete(id);renderUserScriptCommands();try{renderUserScriptSettings()}catch(e){}return removed},resourceURL=name=>{const cached=userScriptResourceMap(script).get(String(name));if(cached)return cached.blobURL||cached.url;const entry=script.resource.map(value=>userScriptResourceEntry(script,value)).find(value=>value.name===String(name));return entry?new URL(entry.url,location.href).href:''},resourceText=name=>{const cached=userScriptResourceMap(script).get(String(name));return cached?cached.text:''},resourceTextAsync=name=>{const cached=userScriptResourceMap(script).get(String(name));if(cached)return Promise.resolve(cached.text);const entry=script.resource.map(value=>userScriptResourceEntry(script,value)).find(value=>value.name===String(name));if(!entry)return Promise.reject(new Error(`Resource not found: ${name}`));return fetchUserScriptText(script,entry.url)},downloadFile=(details,name)=>{const options=typeof details==='string'?{url:details,name}:details||{},filename=name||options.name||'download',anchor=document.createElement('a');if(options.data!==undefined){anchor.href=URL.createObjectURL(new Blob([options.data],{type:options.type||'application/octet-stream'}));setTimeout(()=>URL.revokeObjectURL(anchor.href),1000)}else anchor.href=String(options.url||'');anchor.download=filename;anchor.rel='noopener';document.body.appendChild(anchor);try{anchor.click();if(typeof options.onload==='function')setTimeout(()=>options.onload({name:filename,url:anchor.href}),0)}catch(error){if(typeof options.onerror==='function')options.onerror({error:'not_succeeded',details:error})}setTimeout(()=>anchor.remove(),0);return{abort(){if(typeof options.onabort==='function')options.onabort({name:filename})}}},downloadPromise=(...args)=>{const handle=downloadFile(...args),promise=Promise.resolve(handle);promise.abort=()=>handle.abort();return promise},xmlHttpRequest=details=>{const request=details||{},controller=typeof AbortController==='function'?new AbortController:null,finish=(type,payload)=>{if(typeof request[type]==='function')try{request[type](payload)}catch(error){addLog('error',[formatException(error,'User script request callback failed')])}};let target;try{target=new URL(request.url,location.href)}catch(error){finish('onerror',{error});return{abort(){}}}const crossOrigin=target.origin!==location.origin;if(crossOrigin&&!userScriptConnectAllowed(script,target.href)){const error=Error(`Cross-origin GM_xmlhttpRequest blocked: add @connect ${target.hostname} and ensure the server allows browser CORS.`);finish('onerror',{error});return{abort(){}}}if(typeof request.onloadstart==='function')request.onloadstart({readyState:1});let timeoutId=0,timedOut=false;if(request.timeout)timeoutId=setTimeout(()=>{timedOut=true;if(controller)controller.abort();finish('ontimeout',{readyState:4})},Number(request.timeout));fetch(target.href,{method:String(request.method||'GET').toUpperCase(),mode:crossOrigin?'cors':'same-origin',headers:request.headers||{},body:request.data,credentials:crossOrigin||request.anonymous?'omit':'same-origin',redirect:request.redirect==='error'||request.redirect==='manual'?request.redirect:'follow',signal:controller&&controller.signal}).then(async response=>{if(timeoutId)clearTimeout(timeoutId);let body;if(request.responseType==='blob')body=await response.blob();else if(request.responseType==='arraybuffer')body=await response.arrayBuffer();else body=await response.text();const text=typeof body==='string'?body:'',parsed=request.responseType==='json'?JSON.parse(text||'null'):body,payload={readyState:4,status:response.status,statusText:response.statusText,responseText:text,response:parsed,responseHeaders:[...response.headers.entries()].map(([key,value])=>`${key}: ${value}`).join('\r\n'),finalUrl:response.url,context:request.context};if(typeof request.onprogress==='function')request.onprogress({loaded:text.length,total:Number(response.headers.get('content-length'))||text.length,lengthComputable:!!response.headers.get('content-length')});finish('onreadystatechange',payload);finish('onload',payload);finish('onloadend',payload)}).catch(error=>{const reported=error&&error.name==='AbortError'?error:crossOrigin?Error(`GM_xmlhttpRequest failed. The target must allow browser CORS and be declared with @connect: ${target.hostname}`):error;if(error&&error.name==='AbortError')finish('onabort',reported);else finish('onerror',{error:reported});finish('onloadend',{error:reported})});return{abort(){if(controller)controller.abort()}}},xmlHttpRequestPromise=details=>{let requestHandle;const promise=new Promise((resolve,reject)=>{const options=details&&typeof details==='object'?details:{},onload=options.onload,onerror=options.onerror,onabort=options.onabort;requestHandle=xmlHttpRequest(Object.assign({},options,{onload:response=>{if(typeof onload==='function')onload(response);resolve(response)},onerror:error=>{if(typeof onerror==='function')onerror(error);reject(error)},onabort:error=>{if(typeof onabort==='function')onabort(error);reject(error)}}))});promise.abort=()=>{if(requestHandle&&requestHandle.abort)requestHandle.abort()};return promise},webRequest=(rules,callback)=>{registerUserScriptWebRequest(script,rules,callback);addLog('info',[`Registered ${webRequestList(rules).length} page-side webRequest rule${webRequestList(rules).length===1?'':'s'} for ${script.name}`]);return true},cookieList=(details,callback)=>{const filter=details&&details.name,items=document.cookie.split(';').map(value=>value.trim()).filter(Boolean).map(value=>{const index=value.indexOf('=');return{name:index<0?value:value.slice(0,index),value:index<0?'':decodeURIComponent(value.slice(index+1)),domain:location.hostname,path:'/'}}).filter(item=>!filter||item.name===filter);if(typeof callback==='function')callback(items);return items},cookieSet=(details,callback)=>{const item=details||{},name=encodeURIComponent(item.name||''),value=encodeURIComponent(item.value||''),path=item.path||'/',expires=item.expirationDate?`; expires=${new Date(item.expirationDate*1000).toUTCString()}`:'';document.cookie=`${name}=${value}; path=${path}${expires}`;const result={name:item.name||'',value:item.value||'',domain:location.hostname,path};if(typeof callback==='function')callback(result);return result},cookieDelete=(details,callback)=>{const item=details||{};document.cookie=`${encodeURIComponent(item.name||'')}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${item.path||'/'}`;if(typeof callback==='function')callback(true);return true},audioState=()=>{const media=[...document.querySelectorAll('audio,video')];return{muted:media.length>0&&media.every(element=>element.muted),volume:media.length?media[0].volume:1,mediaCount:media.length}},audioNotify=state=>{const listeners=userScriptAudioListeners.get(script.id)||[];listeners.forEach(callback=>{try{callback(state)}catch(error){addLog('error',[formatException(error,'User script audio listener failed')])}})},audioSetMute=(details,callback)=>{const muted=typeof details==='boolean'?details:!!(details&&details.mute);document.querySelectorAll('audio,video').forEach(element=>{element.muted=muted});const state=audioState();audioNotify(state);if(typeof callback==='function')callback(state);return state},audioGetState=callback=>{const state=audioState();if(typeof callback==='function')callback(state);return state},audioAddListener=(listener,callback)=>{if(typeof listener!=='function')return 0;if(!userScriptAudioListeners.has(script.id))userScriptAudioListeners.set(script.id,[]);const id=Date.now()+Math.random(),items=userScriptAudioListeners.get(script.id);items.push(Object.assign(listener,{__id:id}));if(typeof callback==='function')callback(id);return id},audioRemoveListener=(listener,callback)=>{const items=userScriptAudioListeners.get(script.id)||[],index=items.findIndex(item=>item===listener||item.__id===listener);if(index>=0)items.splice(index,1);if(typeof callback==='function')callback(index>=0);return index>=0},getTab=callback=>{const tab=userScriptTabs.get(script.id)||{};if(typeof callback==='function')callback(tab);return tab},saveTab=tab=>{userScriptTabs.set(script.id,tab&&typeof tab==='object'?tab:{});return true},getTabs=callback=>{const tabs={[location.href]:userScriptTabs.get(script.id)||{}};if(typeof callback==='function')callback(tabs);return tabs},getBrowserInfo=()=>({browser:'Safari',version:navigator.userAgent}),info={script:{name:script.name,namespace:script.namespace,version:script.version,description:script.description,author:script.author||null,copyright:script.copyright||null,homepage:script.homepage||null,supportURL:script.supportURL||null,icon:script.icon||null,icon64:script.icon64||null,compatible:script.compatible,downloadURL:script.downloadURL||null,updateURL:script.updateURL||null,grant:script.grant,matches:script.match,includes:script.include,excludes:[...script.exclude,...script.excludeMatch],connects:script.connect,requires:script.require,resources:script.resource,'run-at':script.runAt,'run-in':script.runIn.length?script.runIn:null,noframes:script.noframes,unwrap:script.unwrap,sandbox:script.sandbox||null,antifeatures:script.antifeature,tags:script.tag,webRequest:script.webRequest},scriptMetaStr:script.code,scriptHandler:'iPad DevTools',version:'1.0',isIncognito:false,downloadMode:'native',sandboxMode:script.sandbox||script.injectInto,scriptUpdateURL:script.updateURL||null,scriptWillUpdate:false},api={GM_getValue:getValue,GM_setValue:setValue,GM_deleteValue:deleteValue,GM_listValues:listValues,GM_getValues:getValues,GM_setValues:setValues,GM_deleteValues:deleteValues,GM_addValueChangeListener:addValueChangeListener,GM_removeValueChangeListener:removeValueChangeListener,GM_addStyle:addStyle,GM_addElement:addElement,GM_removeElement:removeElement,GM_openInTab:openInTab,GM_setClipboard:setClipboard,GM_notification:notify,GM_log:log,GM_registerMenuCommand:registerMenuCommand,GM_unregisterMenuCommand:unregisterMenuCommand,GM_download:downloadFile,GM_xmlhttpRequest:xmlHttpRequest,GM_webRequest:webRequest,GM_getResourceURL:resourceURL,GM_getResourceText:resourceText,GM_getTab:getTab,GM_saveTab:saveTab,GM_getTabs:getTabs,GM_getBrowserInfo:getBrowserInfo,GM_cookie:{list:cookieList,set:cookieSet,delete:cookieDelete},GM_audio:{setMute:audioSetMute,getState:audioGetState,addStateChangeListener:audioAddListener,removeStateChangeListener:audioRemoveListener},GM_info:info,unsafeWindow:window};api.GM={getValue:(key,defaultValue)=>Promise.resolve(getValue(key,defaultValue)),setValue:(key,value)=>Promise.resolve(setValue(key,value)),deleteValue:key=>Promise.resolve(deleteValue(key)),listValues:()=>Promise.resolve(listValues()),getValues:keys=>Promise.resolve(getValues(keys)),setValues:values=>Promise.resolve(setValues(values)),deleteValues:keys=>Promise.resolve(deleteValues(keys)),addValueChangeListener:(key,callback)=>Promise.resolve(addValueChangeListener(key,callback)),removeValueChangeListener:id=>Promise.resolve(removeValueChangeListener(id)),addStyle:(css)=>Promise.resolve(addStyle(css)),addElement:(...args)=>Promise.resolve(addElement(...args)),removeElement:(element)=>Promise.resolve(removeElement(element)),openInTab:(url)=>Promise.resolve(openInTab(url)),setClipboard:(...args)=>setClipboard(...args),notification:(...args)=>Promise.resolve(notify(...args)),download:downloadPromise,xmlHttpRequest:xmlHttpRequestPromise,webRequest:webRequest,getResourceURL:(name)=>Promise.resolve(resourceURL(name)),getResourceText:(name)=>resourceTextAsync(name),getTab:(callback)=>Promise.resolve(getTab(callback)),saveTab:(tab)=>Promise.resolve(saveTab(tab)),getTabs:(callback)=>Promise.resolve(getTabs(callback)),getBrowserInfo:()=>Promise.resolve(getBrowserInfo()),info, cookie:{list:(details)=>Promise.resolve(cookieList(details)),set:(details)=>Promise.resolve(cookieSet(details)),delete:(details)=>Promise.resolve(cookieDelete(details))},audio:{setMute:(details)=>Promise.resolve(audioSetMute(details)),getState:()=>Promise.resolve(audioState()),addStateChangeListener:(listener)=>Promise.resolve(audioAddListener(listener)),removeStateChangeListener:(listener)=>Promise.resolve(audioRemoveListener(listener))},registerMenuCommand:(...args)=>Promise.resolve(registerMenuCommand(...args)),unregisterMenuCommand:(...args)=>Promise.resolve(unregisterMenuCommand(...args))};api.GM.xmlhttpRequest=api.GM.xmlHttpRequest;api.GM.info=info;const grants=new Set(effectiveUserScriptGrants(script).map(value=>String(value).trim())),implicitUnsafeWindow=/\bunsafeWindow\b/.test(String(script.code||'')),modernNames={GM_getValue:'GM.getValue',GM_setValue:'GM.setValue',GM_deleteValue:'GM.deleteValue',GM_listValues:'GM.listValues',GM_getValues:'GM.getValues',GM_setValues:'GM.setValues',GM_deleteValues:'GM.deleteValues',GM_addValueChangeListener:'GM.addValueChangeListener',GM_removeValueChangeListener:'GM.removeValueChangeListener',GM_addStyle:'GM.addStyle',GM_addElement:'GM.addElement',GM_removeElement:'GM.removeElement',GM_openInTab:'GM.openInTab',GM_setClipboard:'GM.setClipboard',GM_notification:'GM.notification',GM_download:'GM.download',GM_xmlhttpRequest:'GM.xmlHttpRequest',GM_webRequest:'GM.webRequest',GM_getResourceURL:'GM.getResourceURL',GM_getResourceText:'GM.getResourceText',GM_getTab:'GM.getTab',GM_saveTab:'GM.saveTab',GM_getTabs:'GM.getTabs',GM_getBrowserInfo:'GM.getBrowserInfo',GM_cookie:'GM.cookie',GM_audio:'GM.audio',GM_registerMenuCommand:'GM.registerMenuCommand',GM_unregisterMenuCommand:'GM.unregisterMenuCommand',GM_info:'GM.info'};const safeJSON={parse(text,reviver){if(typeof text==='string'){const trimmed=text.trim();if(!trimmed||trimmed==='undefined'||trimmed==='null')return null;try{return JSON.parse(trimmed,reviver)}catch(err){if(/unexpected eof|unexpected end/i.test(err&&err.message||'')){try{return JSON.parse(trimmed+'"',reviver)}catch(_){}try{return JSON.parse(trimmed+'}',reviver)}catch(__){}return null}throw err}}return JSON.parse(text,reviver)},stringify:JSON.stringify};const grantAllows=(legacy,modern)=>grants.has('GM')||grants.has(legacy)||grants.has(modern);const filtered={JSON:safeJSON};Object.keys(api).forEach(key=>{if(key==='GM'){if(!grants.has('GM')&&![...grants].some(grant=>grant.startsWith('GM.')))return;const gm={};Object.keys(api.GM).forEach(method=>{if(grants.has('GM')||grants.has(`GM.${method}`))gm[method]=api.GM[method]});if(Object.keys(gm).length)filtered.GM=gm;return}const modern=modernNames[key];if(key==='unsafeWindow'&&(grants.has('unsafeWindow')||implicitUnsafeWindow||grants.has('GM')))filtered[key]=api[key];else if(grantAllows(key,modern))filtered[key]=api[key]});return filtered}
+function createUserScriptXmlHttpRequest(script) {
+  return details => {
+    const request = details && typeof details === 'object' ? details : {};
+    const finish = (type, payload) => {
+      if (typeof request[type] !== 'function') return;
+      try { request[type](payload); }
+      catch (error) { addLog('error', [formatException(error, 'User script request callback failed')]); }
+    };
+    let target;
+    try { target = new URL(request.url, location.href); }
+    catch (error) {
+      const payload = { error, readyState: 4 };
+      finish('onerror', payload);
+      finish('onloadend', payload);
+      return { abort() {} };
+    }
+    if (!/^https?:$/.test(target.protocol)) {
+      const payload = { error: new Error('GM_xmlhttpRequest supports only HTTP and HTTPS URLs.'), readyState: 4 };
+      finish('onerror', payload);
+      finish('onloadend', payload);
+      return { abort() {} };
+    }
+    const crossOrigin = target.origin !== location.origin;
+    if (crossOrigin && !userScriptConnectAllowed(script, target.href)) {
+      const payload = { error: new Error(`Cross-origin GM_xmlhttpRequest blocked: add @connect ${target.hostname}.`), readyState: 4 };
+      finish('onerror', payload);
+      finish('onloadend', payload);
+      return { abort() {} };
+    }
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const method = String(request.method || 'GET').toUpperCase();
+    const responseType = String(request.responseType || '').toLowerCase();
+    const fetchType = responseType === 'blob' || responseType === 'arraybuffer' ? 'arrayBuffer' : 'text';
+    const timeoutValue = Number(request.timeout);
+    const timeoutMs = Number.isFinite(timeoutValue) && timeoutValue > 0 ? timeoutValue : USER_SCRIPT_FETCH_TIMEOUT_MS;
+    const limitValue = Number(request.maxBytes);
+    const maxBytes = Number.isFinite(limitValue) && limitValue > 0 ? Math.min(limitValue, 32 * 1024 * 1024) : USER_SCRIPT_FETCH_MAX_BYTES;
+    let settled = false;
+    let timeoutId = 0;
+    const complete = (type, payload) => {
+      if (settled) return false;
+      settled = true;
+      if (timeoutId) clearTimeout(timeoutId);
+      finish(type, payload);
+      finish('onloadend', payload);
+      return true;
+    };
+    const abort = () => {
+      if (settled) return;
+      if (controller) try { controller.abort(); } catch (error) {}
+      const payload = { readyState: 4, error: new Error('User script request aborted.') };
+      finish('onreadystatechange', payload);
+      complete('onabort', payload);
+    };
+    finish('onreadystatechange', { readyState: 1 });
+    finish('onloadstart', { readyState: 1 });
+    timeoutId = setTimeout(() => {
+      if (controller) try { controller.abort(); } catch (error) {}
+      const timeoutError = new Error(`User script request timed out after ${Math.ceil(timeoutMs / 1000)} seconds.`);
+      timeoutError.name = 'TimeoutError';
+      const payload = { readyState: 4, error: timeoutError };
+      finish('onreadystatechange', payload);
+      complete('ontimeout', payload);
+    }, timeoutMs);
+    fetchUserScriptPayload(script, target.href, fetchType, {
+      method,
+      headers: request.headers || {},
+      body: request.data,
+      credentials: crossOrigin || request.anonymous ? 'omit' : 'same-origin',
+      redirect: request.redirect === 'error' || request.redirect === 'manual' ? request.redirect : 'follow',
+      signal: controller && controller.signal,
+      allowHttpErrors: true,
+      ignoreIntegrity: true
+    }, {
+      timeoutMs,
+      maxBytes,
+      allowHttpErrors: true,
+      proxyFirst: crossOrigin && target.protocol === 'https:'
+    }).then(result => {
+      if (settled) return;
+      const text = typeof result.data === 'string' ? result.data : '';
+      let response = result.data;
+      if (responseType === 'blob') response = new Blob([result.bytes], { type: result.contentType || 'application/octet-stream' });
+      else if (responseType === 'arraybuffer') response = result.bytes;
+      else if (responseType === 'json') {
+        try { response = JSON.parse(text || 'null'); }
+        catch (error) { response = null; }
+      }
+      const payload = {
+        readyState: 4,
+        status: result.status,
+        statusText: result.statusText,
+        responseText: responseType === 'blob' || responseType === 'arraybuffer' ? '' : text,
+        response,
+        responseHeaders: result.responseHeaders || '',
+        finalUrl: result.finalUrl || target.href,
+        context: request.context
+      };
+      const total = Number((result.responseHeaders || '').match(/(?:^|\r?\n)content-length:\s*(\d+)/i)?.[1]) || result.bytes.byteLength;
+      finish('onprogress', { loaded: result.bytes.byteLength, total, lengthComputable: total > 0 });
+      finish('onreadystatechange', payload);
+      complete('onload', payload);
+    }).catch(error => {
+      if (settled) return;
+      const payload = { error, readyState: 4 };
+      finish('onreadystatechange', payload);
+      if (error && error.name === 'TimeoutError') complete('ontimeout', payload);
+      else if (error && error.name === 'AbortError') complete('onabort', payload);
+      else complete('onerror', payload);
+    });
+    return { abort };
+  };
+}
+
+function createUserScriptApi(script){const values=script.values&&typeof script.values==='object'&&!Array.isArray(script.values)?script.values:(script.values={}),persist=()=>{const index=userScripts.findIndex(item=>item.id===script.id);if(index>=0){userScripts[index]=script;writeUserScripts(userScripts)}},runtime=()=>{if(!userScriptValueListeners.has(script.id))userScriptValueListeners.set(script.id,new Map);if(!userScriptCommands.has(script.id))userScriptCommands.set(script.id,new Map);return{listeners:userScriptValueListeners.get(script.id),commands:userScriptCommands.get(script.id)}},getValue=(key,defaultValue)=>Object.prototype.hasOwnProperty.call(values,key)?values[key]:defaultValue,setValue=(key,value)=>{const oldValue=getValue(key);values[key]=value;persist();try{renderUserScriptStorage();renderUserScriptStorageBadge()}catch(e){}runtime().listeners.forEach(listener=>{if(listener.key===String(key))try{listener.callback(String(key),oldValue,value,!!listener.remote)}catch(error){addLog('error',[formatException(error,'User script value listener failed')])}});return value},deleteValue=key=>{const oldValue=getValue(key);delete values[key];persist();try{renderUserScriptStorage();renderUserScriptStorageBadge()}catch(e){}runtime().listeners.forEach(listener=>{if(listener.key===String(key))try{listener.callback(String(key),oldValue,undefined,false)}catch(error){addLog('error',[formatException(error,'User script value listener failed')])}})},listValues=()=>Object.keys(values),getValues=keysOrDefaults=>{if(Array.isArray(keysOrDefaults))return Object.fromEntries(keysOrDefaults.map(key=>[key,getValue(key)]));if(keysOrDefaults&&typeof keysOrDefaults==='object')return Object.fromEntries(Object.keys(keysOrDefaults).map(key=>[key,getValue(key,keysOrDefaults[key])]));return Object.fromEntries(Object.keys(values).map(key=>[key,values[key]]))},setValues=next=>{if(next&&typeof next==='object')Object.entries(next).forEach(([key,value])=>setValue(key,value));return next},deleteValues=keys=>{(Array.isArray(keys)?keys:[keys]).filter(key=>key!==undefined).forEach(deleteValue);return true},addValueChangeListener=(key,callback)=>{if(typeof callback!=='function')return 0;const id=Date.now()+Math.random(),state=runtime();state.listeners.set(id,{key:String(key),callback,remote:false});return id},removeValueChangeListener=id=>runtime().listeners.delete(id),addStyle=css=>{const styleNode=document.createElement('style');styleNode.textContent=String(css||'');styleNode.setAttribute('data-ipad-userscript',script.id);(document.head||document.documentElement).appendChild(styleNode);if(!userScriptStyles.has(script.id))userScriptStyles.set(script.id,new Set);userScriptStyles.get(script.id).add(styleNode);return styleNode},addElement=(parentOrTag,tagOrAttributes,maybeAttributes)=>{let parent=document.head||document.documentElement,tag,attributes;if(typeof parentOrTag==='string'){tag=parentOrTag;attributes=tagOrAttributes}else{parent=parentOrTag||parent;tag=tagOrAttributes;attributes=maybeAttributes}if(!tag)throw Error('GM_addElement requires a tag name');const element=document.createElement(String(tag));Object.entries(attributes||{}).forEach(([key,value])=>{if(key==='textContent'||key==='text')element.textContent=String(value);else if(key==='style'&&value&&typeof value==='object')Object.assign(element.style,value);else try{if(/^on[a-z]+$/i.test(key)&&typeof value==='function')element.addEventListener(key.slice(2),value);else if(key in element)element[key]=value;else element.setAttribute(key,String(value))}catch(e){element.setAttribute(key,String(value))}});parent.appendChild(element);if(!userScriptElements.has(script.id))userScriptElements.set(script.id,new Set);userScriptElements.get(script.id).add(element);return element},removeElement=element=>{if(element&&element.remove)element.remove();if(userScriptElements.has(script.id))userScriptElements.get(script.id).delete(element);return true},openInTab=url=>{const target=String(url??'');const copied=copyText(target);copied.then(()=>{addLog('success',['User script link URL copied to the clipboard']);showUserScriptNotification('The generated link URL was copied.','User-script link copied')}).catch(error=>{addLog('error',[formatException(error,'Copying user-script link failed')]);showUserScriptNotification('The generated link could not be copied.','User-script link copy failed')});return{close:()=>{},focus:()=>{},get closed(){return true}}},setClipboard=(value,type,callback)=>{const result=copyText(String(value??''));if(typeof callback==='function')result.then(()=>callback(true),()=>callback(false));return result},notify=(text,title,icon,onclick)=>{let options={};if(text&&typeof text==='object'){options=text;text=options.text||options.body||'';title=options.title;icon=options.image||options.icon;onclick=options.onclick}addLog('info',[`User script notification${title?` — ${title}`:''}: ${text}`]);if(typeof Notification==='function'&&Notification.permission==='granted'){try{const notification=new Notification(String(title||'User script'),{body:String(text||''),icon});if(typeof onclick==='function')notification.onclick=onclick;return notification}catch(e){}}return showUserScriptNotification(text,title,onclick)},log=(...args)=>addLog('log',args),registerMenuCommand=(name,callback,accessKey)=>{const id=userScriptId(),state=runtime();state.commands.set(id,{id,name:String(name),callback,accessKey:String(accessKey||''),scriptId:script.id});renderUserScriptCommands();try{renderUserScriptSettings()}catch(e){}return id},unregisterMenuCommand=id=>{const removed=runtime().commands.delete(id);renderUserScriptCommands();try{renderUserScriptSettings()}catch(e){}return removed},resourceURL=name=>{const cached=userScriptResourceMap(script).get(String(name));if(cached)return cached.blobURL||cached.url;const entry=script.resource.map(value=>userScriptResourceEntry(script,value)).find(value=>value.name===String(name));return entry?new URL(entry.url,location.href).href:''},resourceText=name=>{const cached=userScriptResourceMap(script).get(String(name));return cached?cached.text:''},resourceTextAsync=name=>{const cached=userScriptResourceMap(script).get(String(name));if(cached)return Promise.resolve(cached.text);const entry=script.resource.map(value=>userScriptResourceEntry(script,value)).find(value=>value.name===String(name));if(!entry)return Promise.reject(new Error(`Resource not found: ${name}`));return fetchUserScriptPayload(script,entry.url,'arrayBuffer').then(result=>{const map=userScriptResourceMap(script),text=userScriptDecodeBytes(result.bytes,result.contentType);let blobURL='';try{blobURL=URL.createObjectURL(new Blob([result.bytes],{type:result.contentType||'application/octet-stream'}))}catch(error){}const previous=map.get(entry.name);if(previous&&previous.blobURL)try{URL.revokeObjectURL(previous.blobURL)}catch(error){}map.set(entry.name,{url:result.finalUrl||new URL(entry.url,location.href).href,text,contentType:result.contentType,blobURL});return text})},downloadFile=(details,name)=>{const options=typeof details==='string'?{url:details,name}:details||{},filename=name||options.name||'download',anchor=document.createElement('a');if(options.data!==undefined){anchor.href=URL.createObjectURL(new Blob([options.data],{type:options.type||'application/octet-stream'}));setTimeout(()=>URL.revokeObjectURL(anchor.href),1000)}else anchor.href=String(options.url||'');anchor.download=filename;anchor.rel='noopener';document.body.appendChild(anchor);try{anchor.click();if(typeof options.onload==='function')setTimeout(()=>options.onload({name:filename,url:anchor.href}),0)}catch(error){if(typeof options.onerror==='function')options.onerror({error:'not_succeeded',details:error})}setTimeout(()=>anchor.remove(),0);return{abort(){if(typeof options.onabort==='function')options.onabort({name:filename})}}},downloadPromise=(...args)=>{const handle=downloadFile(...args),promise=Promise.resolve(handle);promise.abort=()=>handle.abort();return promise},xmlHttpRequest=createUserScriptXmlHttpRequest(script),xmlHttpRequestPromise=details=>{let requestHandle;const promise=new Promise((resolve,reject)=>{const options=details&&typeof details==='object'?details:{},onload=options.onload,onerror=options.onerror,onabort=options.onabort;requestHandle=xmlHttpRequest(Object.assign({},options,{onload:response=>{if(typeof onload==='function')onload(response);resolve(response)},onerror:error=>{if(typeof onerror==='function')onerror(error);reject(error)},onabort:error=>{if(typeof onabort==='function')onabort(error);reject(error)}}))});promise.abort=()=>{if(requestHandle&&requestHandle.abort)requestHandle.abort()};return promise},webRequest=(rules,callback)=>{registerUserScriptWebRequest(script,rules,callback);addLog('info',[`Registered ${webRequestList(rules).length} page-side webRequest rule${webRequestList(rules).length===1?'':'s'} for ${script.name}`]);return true},cookieList=(details,callback)=>{const filter=details&&details.name,items=document.cookie.split(';').map(value=>value.trim()).filter(Boolean).map(value=>{const index=value.indexOf('=');return{name:index<0?value:value.slice(0,index),value:index<0?'':decodeURIComponent(value.slice(index+1)),domain:location.hostname,path:'/'}}).filter(item=>!filter||item.name===filter);if(typeof callback==='function')callback(items);return items},cookieSet=(details,callback)=>{const item=details||{},name=encodeURIComponent(item.name||''),value=encodeURIComponent(item.value||''),path=item.path||'/',expires=item.expirationDate?`; expires=${new Date(item.expirationDate*1000).toUTCString()}`:'';document.cookie=`${name}=${value}; path=${path}${expires}`;const result={name:item.name||'',value:item.value||'',domain:location.hostname,path};if(typeof callback==='function')callback(result);return result},cookieDelete=(details,callback)=>{const item=details||{};document.cookie=`${encodeURIComponent(item.name||'')}=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=${item.path||'/'}`;if(typeof callback==='function')callback(true);return true},audioState=()=>{const media=[...document.querySelectorAll('audio,video')];return{muted:media.length>0&&media.every(element=>element.muted),volume:media.length?media[0].volume:1,mediaCount:media.length}},audioNotify=state=>{const listeners=userScriptAudioListeners.get(script.id)||[];listeners.forEach(callback=>{try{callback(state)}catch(error){addLog('error',[formatException(error,'User script audio listener failed')])}})},audioSetMute=(details,callback)=>{const muted=typeof details==='boolean'?details:!!(details&&details.mute);document.querySelectorAll('audio,video').forEach(element=>{element.muted=muted});const state=audioState();audioNotify(state);if(typeof callback==='function')callback(state);return state},audioGetState=callback=>{const state=audioState();if(typeof callback==='function')callback(state);return state},audioAddListener=(listener,callback)=>{if(typeof listener!=='function')return 0;if(!userScriptAudioListeners.has(script.id))userScriptAudioListeners.set(script.id,[]);const id=Date.now()+Math.random(),items=userScriptAudioListeners.get(script.id);items.push(Object.assign(listener,{__id:id}));if(typeof callback==='function')callback(id);return id},audioRemoveListener=(listener,callback)=>{const items=userScriptAudioListeners.get(script.id)||[],index=items.findIndex(item=>item===listener||item.__id===listener);if(index>=0)items.splice(index,1);if(typeof callback==='function')callback(index>=0);return index>=0},getTab=callback=>{const tab=userScriptTabs.get(script.id)||{};if(typeof callback==='function')callback(tab);return tab},saveTab=tab=>{userScriptTabs.set(script.id,tab&&typeof tab==='object'?tab:{});return true},getTabs=callback=>{const tabs={[location.href]:userScriptTabs.get(script.id)||{}};if(typeof callback==='function')callback(tabs);return tabs},getBrowserInfo=()=>({browser:'Safari',version:navigator.userAgent}),info={script:{name:script.name,namespace:script.namespace,version:script.version,description:script.description,author:script.author||null,copyright:script.copyright||null,homepage:script.homepage||null,supportURL:script.supportURL||null,icon:script.icon||null,icon64:script.icon64||null,compatible:script.compatible,downloadURL:script.downloadURL||null,updateURL:script.updateURL||null,grant:script.grant,matches:script.match,includes:script.include,excludes:[...script.exclude,...script.excludeMatch],connects:script.connect,requires:script.require,resources:script.resource,'run-at':script.runAt,'run-in':script.runIn.length?script.runIn:null,noframes:script.noframes,unwrap:script.unwrap,sandbox:script.sandbox||null,antifeatures:script.antifeature,tags:script.tag,webRequest:script.webRequest},scriptMetaStr:script.code,scriptHandler:'iPad DevTools',version:'1.0',isIncognito:false,downloadMode:'native',sandboxMode:script.sandbox||script.injectInto,scriptUpdateURL:script.updateURL||null,scriptWillUpdate:false},api={GM_getValue:getValue,GM_setValue:setValue,GM_deleteValue:deleteValue,GM_listValues:listValues,GM_getValues:getValues,GM_setValues:setValues,GM_deleteValues:deleteValues,GM_addValueChangeListener:addValueChangeListener,GM_removeValueChangeListener:removeValueChangeListener,GM_addStyle:addStyle,GM_addElement:addElement,GM_removeElement:removeElement,GM_openInTab:openInTab,GM_setClipboard:setClipboard,GM_notification:notify,GM_log:log,GM_registerMenuCommand:registerMenuCommand,GM_unregisterMenuCommand:unregisterMenuCommand,GM_download:downloadFile,GM_xmlhttpRequest:xmlHttpRequest,GM_webRequest:webRequest,GM_getResourceURL:resourceURL,GM_getResourceText:resourceText,GM_getTab:getTab,GM_saveTab:saveTab,GM_getTabs:getTabs,GM_getBrowserInfo:getBrowserInfo,GM_cookie:{list:cookieList,set:cookieSet,delete:cookieDelete},GM_audio:{setMute:audioSetMute,getState:audioGetState,addStateChangeListener:audioAddListener,removeStateChangeListener:audioRemoveListener},GM_info:info,unsafeWindow:window};api.GM={getValue:(key,defaultValue)=>Promise.resolve(getValue(key,defaultValue)),setValue:(key,value)=>Promise.resolve(setValue(key,value)),deleteValue:key=>Promise.resolve(deleteValue(key)),listValues:()=>Promise.resolve(listValues()),getValues:keys=>Promise.resolve(getValues(keys)),setValues:values=>Promise.resolve(setValues(values)),deleteValues:keys=>Promise.resolve(deleteValues(keys)),addValueChangeListener:(key,callback)=>Promise.resolve(addValueChangeListener(key,callback)),removeValueChangeListener:id=>Promise.resolve(removeValueChangeListener(id)),addStyle:(css)=>Promise.resolve(addStyle(css)),addElement:(...args)=>Promise.resolve(addElement(...args)),removeElement:(element)=>Promise.resolve(removeElement(element)),openInTab:(url)=>Promise.resolve(openInTab(url)),setClipboard:(...args)=>setClipboard(...args),notification:(...args)=>Promise.resolve(notify(...args)),download:downloadPromise,xmlHttpRequest:xmlHttpRequestPromise,webRequest:webRequest,getResourceURL:(name)=>Promise.resolve(resourceURL(name)),getResourceText:(name)=>resourceTextAsync(name),getTab:(callback)=>Promise.resolve(getTab(callback)),saveTab:(tab)=>Promise.resolve(saveTab(tab)),getTabs:(callback)=>Promise.resolve(getTabs(callback)),getBrowserInfo:()=>Promise.resolve(getBrowserInfo()),info, cookie:{list:(details)=>Promise.resolve(cookieList(details)),set:(details)=>Promise.resolve(cookieSet(details)),delete:(details)=>Promise.resolve(cookieDelete(details))},audio:{setMute:(details)=>Promise.resolve(audioSetMute(details)),getState:()=>Promise.resolve(audioState()),addStateChangeListener:(listener)=>Promise.resolve(audioAddListener(listener)),removeStateChangeListener:(listener)=>Promise.resolve(audioRemoveListener(listener))},registerMenuCommand:(...args)=>Promise.resolve(registerMenuCommand(...args)),unregisterMenuCommand:(...args)=>Promise.resolve(unregisterMenuCommand(...args))};api.GM.xmlhttpRequest=api.GM.xmlHttpRequest;api.GM.info=info;const grants=new Set(effectiveUserScriptGrants(script).map(value=>String(value).trim())),implicitUnsafeWindow=/\bunsafeWindow\b/.test(String(script.code||'')),modernNames={GM_getValue:'GM.getValue',GM_setValue:'GM.setValue',GM_deleteValue:'GM.deleteValue',GM_listValues:'GM.listValues',GM_getValues:'GM.getValues',GM_setValues:'GM.setValues',GM_deleteValues:'GM.deleteValues',GM_addValueChangeListener:'GM.addValueChangeListener',GM_removeValueChangeListener:'GM.removeValueChangeListener',GM_addStyle:'GM.addStyle',GM_addElement:'GM.addElement',GM_removeElement:'GM.removeElement',GM_openInTab:'GM.openInTab',GM_setClipboard:'GM.setClipboard',GM_notification:'GM.notification',GM_download:'GM.download',GM_xmlhttpRequest:'GM.xmlHttpRequest',GM_webRequest:'GM.webRequest',GM_getResourceURL:'GM.getResourceURL',GM_getResourceText:'GM.getResourceText',GM_getTab:'GM.getTab',GM_saveTab:'GM.saveTab',GM_getTabs:'GM.getTabs',GM_getBrowserInfo:'GM.getBrowserInfo',GM_cookie:'GM.cookie',GM_audio:'GM.audio',GM_registerMenuCommand:'GM.registerMenuCommand',GM_unregisterMenuCommand:'GM.unregisterMenuCommand',GM_info:'GM.info'};const safeJSON={parse(text,reviver){if(typeof text==='string'){const trimmed=text.trim();if(!trimmed||trimmed==='undefined'||trimmed==='null')return null;try{return JSON.parse(trimmed,reviver)}catch(err){if(/unexpected eof|unexpected end/i.test(err&&err.message||'')){try{return JSON.parse(trimmed+'"',reviver)}catch(_){}try{return JSON.parse(trimmed+'}',reviver)}catch(__){}return null}throw err}}return JSON.parse(text,reviver)},stringify:JSON.stringify};const grantAllows=(legacy,modern)=>grants.has('GM')||grants.has(legacy)||grants.has(modern);const filtered={JSON:safeJSON};Object.keys(api).forEach(key=>{if(key==='GM'){if(!grants.has('GM')&&![...grants].some(grant=>grant.startsWith('GM.')))return;const gm={};Object.keys(api.GM).forEach(method=>{if(grants.has('GM')||grants.has(`GM.${method}`))gm[method]=api.GM[method]});if(Object.keys(gm).length)filtered.GM=gm;return}const modern=modernNames[key];if(key==='unsafeWindow'&&(grants.has('unsafeWindow')||implicitUnsafeWindow||grants.has('GM')))filtered[key]=api[key];else if(grantAllows(key,modern))filtered[key]=api[key]});return filtered}
 function compileScriptRunner(names,code){const paramList=names?names.join(','):'',codeStr=String(code||'');try{return(0,eval)(`(function(${paramList}){\n${codeStr}\n})`)}catch(err){if(/unexpected (?:eof|token|end)|unterminated|illegal/i.test(err&&err.message||'')){let repaired=codeStr;if(repaired.includes('/*')&&!repaired.includes('*/'))repaired+='\n*/';const openBraces=(repaired.match(/\{/g)||[]).length,closeBraces=(repaired.match(/\}/g)||[]).length;if(openBraces>closeBraces)repaired+='\n'+'}'.repeat(openBraces-closeBraces);const openParens=(repaired.match(/\(/g)||[]).length,closeParens=(repaired.match(/\)/g)||[]).length;if(openParens>closeParens)repaired+='\n'+')'.repeat(openParens-closeParens);try{const fixed=(0,eval)(`(function(${paramList}){\n${repaired}\n})`);addLog('warn',['Repaired incomplete userscript tokens at end of file (unexpected EOF)']);return fixed}catch(_){}}throw err}}
 try{if(typeof window==='object'&&window.JSON&&typeof window.JSON.parse==='function'&&!window.JSON.__safeWrapped){const _origJsonParse=window.JSON.parse;window.JSON.parse=function(text,reviver){if(text===undefined||text===null)return null;if(typeof text==='string'){const trimmed=text.trim();if(!trimmed||trimmed==='undefined'||trimmed==='null')return null;try{return _origJsonParse.call(window.JSON,trimmed,reviver)}catch(err){if(/unexpected (?:eof|end)|unterminated|json parse error/i.test(err&&err.message||'')){try{return _origJsonParse.call(window.JSON,trimmed+'"',reviver)}catch(_){}try{return _origJsonParse.call(window.JSON,trimmed+'}',reviver)}catch(__){}return null}return null}}return _origJsonParse.call(window.JSON,text,reviver)};window.JSON.__safeWrapped=true}}catch(e){}
 function executeUserScript(script,dependencyCode){if(!script.enabled){setUserScriptRuntime(script,'disabled');return}const grants=effectiveUserScriptGrants(script),unwrap=effectiveUserScriptUnwrap(script),dependencies=Array.isArray(dependencyCode)?dependencyCode:dependencyCode?[dependencyCode]:[];if(grants.includes('window.onurlchange'))installUserScriptURLChangeSupport();const started=performance.now();let api,names,values;try{if(!(unwrap||grants.includes('none'))){api=createUserScriptApi(script);names=Object.keys(api);values=names.map(name=>api[name])}if(pageEvalUnavailable){executeUserScriptViaCSPFallback(script,dependencies,api,names||[]);setUserScriptRuntime(script,'running');setUserScriptActionStatus(`Completed ${script.name}.`,'success');addLog('success',[`User script completed through the CSP-safe page script fallback: ${script.name}`]);return}let result;if(unwrap){for(let index=0;index<dependencies.length;index++)compileScriptRunner([],dependencies[index])();result=compileScriptRunner([],script.code).call(window)}else if(grants.includes('none')){for(let index=0;index<dependencies.length;index++)compileScriptRunner([],dependencies[index])();result=compileScriptRunner([],script.code).call(window)}else{for(let index=0;index<dependencies.length;index++){const requiredRunner=compileScriptRunner(names,dependencies[index]);requiredRunner.apply(window,values||[])}const runner=compileScriptRunner(names,script.code);result=runner.apply(window,values||[])}setUserScriptRuntime(script,'running');if(result&&typeof result.then==='function')result.then(value=>{setUserScriptActionStatus(`Completed ${script.name}.`,'success');addLog('success',[`User script completed: ${script.name} (${Math.round(performance.now()-started)}ms)`,inspect(value)])},error=>{setUserScriptActionStatus(`Failed ${script.name}: ${error&&error.message||error}`,'error');setUserScriptRuntime(script,'failed',error);addLog('error',[formatException(error,`User script failed: ${script.name}`)])});else{setUserScriptActionStatus(`Completed ${script.name}.`,'success');addLog('success',[`User script completed: ${script.name} (${Math.round(performance.now()-started)}ms)`])}}catch(error){if(isExecutionPolicyError(error)){pageEvalUnavailable=true;try{executeUserScriptViaCSPFallback(script,dependencies,api,names||[]);executionAvailable=true;executionReason='';renderExecutionStatus();setUserScriptRuntime(script,'running');setUserScriptActionStatus(`Completed ${script.name}.`,'success');addLog('success',[`User script completed through the CSP-safe page script fallback: ${script.name}`]);return}catch(fallbackError){error=fallbackError;executionAvailable=false;executionReason=executionPolicyReason(fallbackError);renderExecutionStatus()}}setUserScriptActionStatus(`Failed ${script.name}: ${error&&error.message||error}`,'error');setUserScriptRuntime(script,'failed',error);addLog('error',[formatException(error,`User script failed: ${script.name}`)])}}
@@ -1782,7 +2312,11 @@ function setExtensionInstallStatus(message, color = '#38bdf8') {
 }
 
 // EXTENSION_WISP_TEST_START
-const EXTENSION_WISP_MODULE_URL = 'https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js';
+const EXTENSION_WISP_MODULE_URLS = [
+  'https://cdn.jsdelivr.net/npm/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js',
+  'https://unpkg.com/@mercuryworkshop/epoxy-tls@2.1.19-1/full/epoxy-bundled.js'
+];
+const EXTENSION_WISP_MODULE_URL = EXTENSION_WISP_MODULE_URLS[0];
 const EXTENSION_WISP_RELAYS = [
   'wss://definitelyscience.com/wisp/',
   'wss://mages.io/wisp/',
@@ -1792,47 +2326,87 @@ const EXTENSION_WISP_RELAYS = [
   'wss://anura.pro/',
   'wss://nebulaproxy.io/wisp/',
   'wss://invisiproxy.com/wisp/',
-  'wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com/wisp/'
+  'wss://english.algebra.teacher.vocabulary.homework.forwardersoft.com/wisp/',
+  'wss://freewisp.org/',
+  'wss://wisp.freewisp.org/',
+  'wss://wisp.mercurywork.shop/',
+  'wss://wisp.rhw.one/wisp/'
 ];
 const EXTENSION_WISP_STORAGE_KEY = 'ipad-devtools-extension-wisp-relay';
 const EXTENSION_WISP_INIT_TIMEOUT_MS = 35000;
-const EXTENSION_FETCH_TIMEOUT_MS = 30000;
-const EXTENSION_FETCH_WISP_FIRST_TIMEOUT_MS = 6000;
+const EXTENSION_WISP_MODULE_ATTEMPT_TIMEOUT_MS = 15000;
+const EXTENSION_FETCH_TIMEOUT_MS = 40000;
+const EXTENSION_FETCH_WISP_FIRST_TIMEOUT_MS = 5000;
 const EXTENSION_FETCH_WISP_RETRY_TIMEOUT_MS = 3000;
 let extensionWispModulePromise = null;
 
 function extensionPromiseWithTimeout(promise, timeoutMs, message) {
   return new Promise((resolve, reject) => {
-    const timeoutId = setTimeout(() => reject(new Error(message)), timeoutMs);
+    let settled = false;
+    const timeoutId = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error(message));
+    }, Math.max(1, Number(timeoutMs) || 1));
     Promise.resolve(promise).then(
-      value => { clearTimeout(timeoutId); resolve(value); },
-      error => { clearTimeout(timeoutId); reject(error); }
+      value => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        resolve(value);
+      },
+      error => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeoutId);
+        reject(error);
+      }
     );
   });
 }
 
 async function loadExtensionWispApi(runtime = {}) {
   const load = runtime.loadModule || (moduleUrl => import(moduleUrl));
+  const attemptTimeout = Number(runtime.moduleAttemptTimeoutMs) || EXTENSION_WISP_MODULE_ATTEMPT_TIMEOUT_MS;
   const initialize = async () => {
-    const api = await load(EXTENSION_WISP_MODULE_URL);
-    if (!api || typeof api.EpoxyClient !== 'function' || typeof api.EpoxyClientOptions !== 'function') {
-      throw new Error('The WISP client module did not expose EpoxyClient.');
+    const errors = [];
+    for (const moduleUrl of EXTENSION_WISP_MODULE_URLS) {
+      try {
+        const api = await extensionPromiseWithTimeout(
+          Promise.resolve().then(() => load(moduleUrl)),
+          attemptTimeout,
+          `Loading the WISP client from ${new URL(moduleUrl).host} timed out.`
+        );
+        if (!api || typeof api.EpoxyClient !== 'function' || typeof api.EpoxyClientOptions !== 'function') {
+          throw new Error('The module did not expose EpoxyClient.');
+        }
+        if (typeof api.default === 'function') {
+          await extensionPromiseWithTimeout(
+            Promise.resolve().then(() => api.default()),
+            attemptTimeout,
+            `Initializing the WISP client from ${new URL(moduleUrl).host} timed out.`
+          );
+        }
+        return api;
+      } catch (error) {
+        errors.push(`${new URL(moduleUrl).host}: ${String(error && (error.message || error) || 'load failed')}`);
+      }
     }
-    if (typeof api.default === 'function') await api.default();
-    return api;
+    throw new Error(`Could not load the pinned WISP client from either CDN. ${errors.join(' · ')}`);
   };
+  const initTimeout = Number(runtime.initTimeoutMs) || EXTENSION_WISP_INIT_TIMEOUT_MS;
   if (runtime.loadModule) {
     return extensionPromiseWithTimeout(
       initialize(),
-      runtime.initTimeoutMs || EXTENSION_WISP_INIT_TIMEOUT_MS,
+      initTimeout,
       'The WISP client module took too long to initialize.'
     );
   }
   if (!extensionWispModulePromise) {
     const pending = extensionPromiseWithTimeout(
       initialize(),
-      EXTENSION_WISP_INIT_TIMEOUT_MS,
-      'The WISP client module took too long to initialize. Check that this page allows the pinned jsDelivr module and WebAssembly.'
+      initTimeout,
+      'The WISP client module took too long to initialize. Check that this page allows one of the pinned CDNs and WebAssembly.'
     );
     extensionWispModulePromise = pending;
     pending.catch(() => {
@@ -1842,17 +2416,26 @@ async function loadExtensionWispApi(runtime = {}) {
   return extensionWispModulePromise;
 }
 
+function normalizeExtensionWispRelay(value) {
+  try {
+    const relay = new URL(String(value || ''));
+    if (relay.protocol !== 'wss:' || !relay.hostname || relay.username || relay.password) return '';
+    relay.hash = '';
+    if (relay.pathname && !relay.pathname.endsWith('/')) relay.pathname += '/';
+    return relay.href;
+  } catch (error) {
+    return '';
+  }
+}
+
 function getExtensionWispRelayCandidates(runtime = {}) {
   const relays = Array.isArray(runtime.relays) ? runtime.relays : EXTENSION_WISP_RELAYS;
-  const valid = Array.from(new Set(relays.filter(value => {
-    try { return new URL(value).protocol === 'wss:'; }
-    catch (error) { return false; }
-  })));
+  const valid = Array.from(new Set(relays.map(normalizeExtensionWispRelay).filter(Boolean)));
   let preferred = '';
   if (typeof runtime.getLastRelay === 'function') {
-    try { preferred = runtime.getLastRelay() || ''; } catch (error) {}
+    try { preferred = normalizeExtensionWispRelay(runtime.getLastRelay()); } catch (error) {}
   } else {
-    try { preferred = localStorage.getItem(EXTENSION_WISP_STORAGE_KEY) || ''; } catch (error) {}
+    try { preferred = normalizeExtensionWispRelay(localStorage.getItem(EXTENSION_WISP_STORAGE_KEY)); } catch (error) {}
   }
   if (valid.includes(preferred)) return [preferred, ...valid.filter(relay => relay !== preferred)];
   return valid;
@@ -1879,15 +2462,83 @@ function extensionWispRelayLabel(relay) {
   catch (error) { return String(relay || 'WISP relay'); }
 }
 
-async function fetchExtensionResourceAttempt(url, responseType, maxBytes, sourceLabel, transport, timeout, validate) {
+function extensionResponseHeaders(headers) {
+  const entries = [];
+  try {
+    if (headers && typeof headers.forEach === 'function') {
+      headers.forEach((value, key) => entries.push(`${key}: ${value}`));
+    } else if (headers && typeof headers.entries === 'function') {
+      for (const [key, value] of headers.entries()) entries.push(`${key}: ${value}`);
+    }
+  } catch (error) {}
+  return entries.join('\r\n');
+}
+
+function extensionSizeLimitError(sourceLabel, maxBytes) {
+  const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
+  error.code = 'EXTENSION_SIZE_LIMIT';
+  return error;
+}
+
+async function readExtensionResponseBody(response, responseType, maxBytes, sourceLabel) {
+  let stream = null;
+  try { stream = response && response.body; } catch (error) {}
+  if (stream && typeof stream.getReader === 'function') {
+    const reader = stream.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (true) {
+        const result = await reader.read();
+        if (!result || result.done) break;
+        const chunk = result.value instanceof Uint8Array ? result.value : new Uint8Array(result.value);
+        size += chunk.byteLength;
+        if (size > maxBytes) {
+          try { await reader.cancel(); } catch (error) {}
+          throw extensionSizeLimitError(sourceLabel, maxBytes);
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try { reader.releaseLock(); } catch (error) {}
+    }
+    const bytes = new Uint8Array(size);
+    let offset = 0;
+    chunks.forEach(chunk => { bytes.set(chunk, offset); offset += chunk.byteLength; });
+    if (responseType === 'text') {
+      if (typeof TextDecoder === 'function') return new TextDecoder().decode(bytes);
+      let text = '';
+      for (let index = 0; index < bytes.length; index += 8192) text += String.fromCharCode(...bytes.subarray(index, index + 8192));
+      try { return decodeURIComponent(escape(text)); } catch (error) { return text; }
+    }
+    return bytes.buffer;
+  }
+  const data = responseType === 'text' ? await response.text() : await response.arrayBuffer();
+  const size = responseType === 'text' ? new Blob([data]).size : Number(data && data.byteLength) || 0;
+  if (size > maxBytes) throw extensionSizeLimitError(sourceLabel, maxBytes);
+  return data;
+}
+
+async function fetchExtensionResourceAttempt(url, responseType, maxBytes, sourceLabel, transport, timeout, validate, requestInit = {}, allowHttpErrors = false) {
   const attemptStartedAt = Date.now();
   let controller = null;
   let timeoutId = 0;
+  let abortListener = null;
+  const input = requestInit && typeof requestInit === 'object' ? requestInit : {};
   try {
-    const options = { credentials: 'omit', cache: 'no-store', redirect: 'follow' };
+    const options = { ...input, credentials: 'omit', cache: 'no-store' };
+    options.redirect = ['follow', 'error', 'manual'].includes(input.redirect) ? input.redirect : 'follow';
     if (typeof AbortController === 'function') {
       controller = new AbortController();
       options.signal = controller.signal;
+      const externalSignal = input.signal;
+      if (externalSignal) {
+        if (externalSignal.aborted) controller.abort();
+        else if (typeof externalSignal.addEventListener === 'function') {
+          abortListener = () => controller.abort();
+          externalSignal.addEventListener('abort', abortListener, { once: true });
+        }
+      }
       timeoutId = setTimeout(() => controller.abort(), timeout);
     }
     const response = await extensionPromiseWithTimeout(
@@ -1895,43 +2546,52 @@ async function fetchExtensionResourceAttempt(url, responseType, maxBytes, source
       timeout,
       `${sourceLabel} timed out after ${Math.ceil(timeout / 1000)} seconds.`
     );
-    if (!response || !response.ok) throw new Error(`${sourceLabel} returned HTTP ${response && response.status || 'no response'}.`);
+    const status = Number(response && response.status) || 0;
+    const ok = typeof (response && response.ok) === 'boolean' ? response.ok : status >= 200 && status < 300;
+    if (!response || (!ok && !allowHttpErrors)) throw new Error(`${sourceLabel} returned HTTP ${status || 'no response'}${response && response.statusText ? ` ${response.statusText}` : ''}.`);
+    let finalUrl = url;
     if (response.url) {
-      const finalUrl = new URL(response.url);
-      if (finalUrl.protocol !== 'https:' || finalUrl.username || finalUrl.password) {
+      const parsedFinalUrl = new URL(response.url);
+      if (parsedFinalUrl.protocol !== 'https:' || parsedFinalUrl.username || parsedFinalUrl.password) {
         throw new Error('The store redirected to a non-HTTPS or credentialed URL.');
       }
+      finalUrl = parsedFinalUrl.href;
     }
     let contentLength = 0;
-    try { contentLength = Number(response.headers && response.headers.get('content-length')) || 0; } catch (error) {}
-    if (contentLength > maxBytes) {
-      const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
-      error.code = 'EXTENSION_SIZE_LIMIT';
-      throw error;
-    }
-    const bodyPromise = responseType === 'text' ? response.text() : response.arrayBuffer();
+    let contentType = '';
+    try {
+      contentLength = Number(response.headers && response.headers.get('content-length')) || 0;
+      contentType = String(response.headers && response.headers.get('content-type') || '');
+    } catch (error) {}
+    if (contentLength > maxBytes) throw extensionSizeLimitError(sourceLabel, maxBytes);
     const bodyTimeout = Math.max(1, timeout - (Date.now() - attemptStartedAt));
     const data = await extensionPromiseWithTimeout(
-      bodyPromise,
+      readExtensionResponseBody(response, responseType, maxBytes, sourceLabel),
       bodyTimeout,
       `${sourceLabel} timed out while reading the response.`
     );
     if (timeoutId) { clearTimeout(timeoutId); timeoutId = 0; }
-    const size = responseType === 'text' ? new Blob([data]).size : data.byteLength;
-    if (size > maxBytes) {
-      const error = new Error(`${sourceLabel} response exceeds the ${Math.round(maxBytes / 1024 / 1024)} MiB size limit.`);
-      error.code = 'EXTENSION_SIZE_LIMIT';
-      throw error;
-    }
     let validated;
-    try { validated = validate ? await validate(data) : undefined; }
+    try { validated = validate ? await validate(data, { contentType, finalUrl, status, statusText: String(response.statusText || ''), ok }) : undefined; }
     catch (error) {
       if (error && !error.code) error.code = 'EXTENSION_INVALID_CONTENT';
       throw error;
     }
-    return { data, validated };
+    return {
+      data,
+      validated,
+      contentType,
+      finalUrl,
+      status,
+      statusText: String(response.statusText || ''),
+      ok,
+      responseHeaders: extensionResponseHeaders(response.headers)
+    };
   } finally {
     if (timeoutId) clearTimeout(timeoutId);
+    if (abortListener && input.signal && typeof input.signal.removeEventListener === 'function') {
+      try { input.signal.removeEventListener('abort', abortListener); } catch (error) {}
+    }
   }
 }
 
@@ -1942,29 +2602,56 @@ async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatu
   if (targetUrl.protocol !== 'https:' || targetUrl.username || targetUrl.password) {
     throw new Error('Only credential-free HTTPS store requests can use the WISP tunnel.');
   }
+  const requestInit = runtime.requestInit && typeof runtime.requestInit === 'object' ? runtime.requestInit : {};
+  if (requestInit.signal && requestInit.signal.aborted) {
+    const error = new Error('The WISP request was aborted.');
+    error.name = 'AbortError';
+    throw error;
+  }
+  const totalTimeout = Math.max(1, Number(runtime.totalTimeoutMs) || EXTENSION_FETCH_TIMEOUT_MS);
+  const startedAt = Date.now();
 
   let api;
   try {
     setStatus?.('Loading the pinned WISP-over-WebSocket transport…', '#dfb85c');
-    api = await loadExtensionWispApi(runtime);
+    api = await extensionPromiseWithTimeout(
+      loadExtensionWispApi(runtime),
+      Math.max(1, totalTimeout - (Date.now() - startedAt)),
+      `${sourceLabel} timed out while loading the WISP tunnel client.`
+    );
   } catch (error) {
     throw new Error(`${sourceLabel} needs the WISP tunnel client, but it could not be loaded. ${error && (error.message || error) || error}`);
   }
 
+  if (requestInit.signal && requestInit.signal.aborted) {
+    const error = new Error('The WISP request was aborted.');
+    error.name = 'AbortError';
+    throw error;
+  }
   const relays = getExtensionWispRelayCandidates(runtime);
   if (!relays.length) throw new Error('No secure WISP relay endpoints are configured.');
-  const startedAt = Date.now();
   const errors = [];
-  let invalidContentErrors = 0;
+  const allowHttpErrors = runtime.allowHttpErrors === true;
+  const configuredRelayLimit = Number(runtime.maxRelays);
+  const relayLimit = Number.isFinite(configuredRelayLimit)
+    ? Math.min(relays.length, Math.max(1, Math.floor(configuredRelayLimit)))
+    : relays.length;
+  const firstRelayTimeout = Math.max(1, Number(runtime.firstRelayTimeoutMs) || EXTENSION_FETCH_WISP_FIRST_TIMEOUT_MS);
+  const retryRelayTimeout = Math.max(1, Number(runtime.retryRelayTimeoutMs) || EXTENSION_FETCH_WISP_RETRY_TIMEOUT_MS);
 
-  for (let index = 0; index < relays.length; index++) {
+  for (let index = 0; index < relayLimit; index++) {
+    if (requestInit.signal && requestInit.signal.aborted) {
+      const error = new Error('The WISP request was aborted.');
+      error.name = 'AbortError';
+      throw error;
+    }
     const relay = relays[index];
-    const remaining = EXTENSION_FETCH_TIMEOUT_MS - (Date.now() - startedAt);
+    const remaining = totalTimeout - (Date.now() - startedAt);
     if (remaining <= 0) {
       errors.push('the WISP retry window expired');
       break;
     }
-    const configuredTimeout = index === 0 ? EXTENSION_FETCH_WISP_FIRST_TIMEOUT_MS : EXTENSION_FETCH_WISP_RETRY_TIMEOUT_MS;
+    const configuredTimeout = index === 0 ? firstRelayTimeout : retryRelayTimeout;
     const timeout = Math.max(1, Math.min(configuredTimeout, remaining));
     let client = null;
     try {
@@ -1978,17 +2665,23 @@ async function fetchExtensionStoreResource(url, responseType, maxBytes, setStatu
         relayLabel,
         (target, options) => client.fetch(target, options),
         timeout,
-        validate
+        validate,
+        requestInit,
+        allowHttpErrors
       );
       rememberExtensionWispRelay(relay, runtime);
       return { ...response, wispRelay: relay, transport: 'WISP' };
     } catch (error) {
       if (error && error.code === 'EXTENSION_SIZE_LIMIT') throw error;
+      if (requestInit.signal && requestInit.signal.aborted) {
+        const abortError = error && error.name === 'AbortError' ? error : new Error('The WISP request was aborted.');
+        abortError.name = 'AbortError';
+        throw abortError;
+      }
       const detail = error && error.name === 'AbortError'
         ? `timed out after ${Math.ceil(timeout / 1000)} seconds`
         : String(error && (error.message || error) || 'unknown tunnel error');
       errors.push(`${extensionWispRelayLabel(relay)}: ${detail}`);
-      if (error && error.code === 'EXTENSION_INVALID_CONTENT' && ++invalidContentErrors >= 2) break;
     } finally {
       try { client?.free?.(); } catch (error) {}
     }
